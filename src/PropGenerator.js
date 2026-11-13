@@ -11,10 +11,10 @@ const ROCK_ATTEMPTS = 300;
 
 // `parent` is the object everything is added to (pass the world group, so clearWorld() removes it).
 // `biomeAt(x, z)` comes from createTerrain and says which biomes (and how much water) are at a spot.
-export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeMap, features, seed }) {
-  const rng = seededRandom(seed + 717);
+export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeMap, features, seed, startZ=0, endZ=WORLD.length, chunkIndex=0 }) {
+  const rng = seededRandom(seed + 717 + chunkIndex * 9973);
   const noise = createNoise(seed + 11);
-  const scale = WORLD.length / 620;
+  const scale = (endZ - startZ) / 620;
   const treeAttempts = Math.min(9000, Math.round(TREE_ATTEMPTS * scale));
   const rockAttempts = Math.min(2500, Math.round(ROCK_ATTEMPTS * scale));
   const coneGeometry = new THREE.ConeGeometry(1, 1, 7);
@@ -117,7 +117,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
   };
 
   for (let i = 0; i < treeAttempts; i++) {
-    const z = 8 + rng() * (WORLD.length - 16);
+    const z = startZ + 8 + rng() * Math.max(0, (endZ - startZ)-16);
     const x = (rng() - 0.5) * (WORLD.width - 12);
     if (Math.abs(x - roadCenterX(z, features, seed)) < WORLD.roadWidth * 1.6) continue;
     const info = biomeAt(x, z);
@@ -139,7 +139,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
   if (biomeMap && biomeMap.parts.some(part => BIOMES[part.biome].tree.dense)) {
     const attempts = Math.min(16000, 5 * treeAttempts);
     for (let i = 0; i < attempts; i++) {
-      const z = 8 + rng() * (WORLD.length - 16);
+      const z = startZ + 8 + rng() * Math.max(0, endZ - startZ -16);
       const x = (rng() - 0.5) * (WORLD.width - 12);
       if (Math.abs(x - roadCenterX(z, features, seed)) < WORLD.roadWidth * 1.6) continue;
       const info = biomeAt(x, z);
@@ -149,7 +149,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
       shapes[spec.shape](x, info.height, z, size, spec.colors[Math.floor(rng() * spec.colors.length)], rng());
     }
     const leaf = colored(BIOMES[denseIndex].tree.colors[2]);
-    for (let z = 6; z < WORLD.length - 6; z += 8) {
+    for (let z = startZ + 6; z < endZ - 6; z += 8) {
       const roadX = roadCenterX(z, features, seed);
       const info = biomeAt(roadX, z);
       if (!BIOMES[info.dominant].tree.dense || rng() > 0.92) continue;
@@ -160,7 +160,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
   }
 
   for (let i = 0; i < rockAttempts; i++) {
-    const z = 5 + rng() * (WORLD.length - 10);
+    const z = startZ + 5 + rng() * Math.max(0, endZ - startZ -10);
     const x = (rng() - 0.5) * (WORLD.width - 8);
     if (Math.abs(x - roadCenterX(z, features, seed)) < WORLD.roadWidth * 1.35) continue;
     const info = biomeAt(x, z);

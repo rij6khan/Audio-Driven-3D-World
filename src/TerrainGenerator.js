@@ -6,6 +6,7 @@ import { WORLD, createRoadProfile, roadCenterX } from './RoadGenerator.js';
 import {
   BIOMES, createBiomeMap, biomeGroundColor, blendBiomeColor, smoothstep,
 } from './BiomeGenerator.js';
+import { sampleLoopedFeatures } from './LoopedAudio.js';
 
 const WATER = {
   ring: 7,               // radius (world units) of the ring of ground sampled to find a basin's rim
@@ -23,11 +24,12 @@ const MOUNTAIN_SHAPE = { start: 24, full: 90, height: 85, baseFreq: 0.011, octav
 // The ground is graded to meet the road: level with the road out to `flat`, then blending back to the natural ground by `far`.
 const ROADBED = { flat: 6.5, far: 22 };
 
-export function createTerrain({ features, seed }) {
+export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, biomeMap: sharedBiomeMap = null }) {
+  const CHUNK_SIZE = 1.4;
   const noise = createNoise(seed);
-  const biomeMap = createBiomeMap({ features, seed });
+  const biomeMap = sharedBiomeMap ?? createBiomeMap({ features, seed });
   const nx = WORLD.terrainSegmentsX;
-  const nz = WORLD.terrainSegmentsZ;
+  const nz = Math.ceil((endZ - startZ) / CHUNK_SIZE);
   const cols = nx + 1;
   const rows = nz + 1;
   const vertexCount = cols * rows;
@@ -56,7 +58,7 @@ export function createTerrain({ features, seed }) {
   // The natural ground: the audio sets the broad hills (`relief`, from FeatureShaper); noise makes them natural; and in
   // a mountain biome, peaks rise away from the road.
   function naturalHeight(x, z) {
-    const audio = sampleAudioFeatures(features, timeAtZ(features, z));
+    const audio = sampleLoopedFeatures(features, z);
     const rolling = noise(x * 0.016 + seed, z * 0.012) * (1.5 + audio.energy * 2);
     const detail = noise(x * 0.04, z * 0.035 + seed) * 0.65;
     let height = audio.relief + rolling + detail;
@@ -64,12 +66,22 @@ export function createTerrain({ features, seed }) {
       const mountainous = biomeMap.mountainAt(z);
       if (mountainous > 0) height += mountainous * peaks(x, z, Math.abs(x - roadXAt(z)), audio.energy);
     }
+    if (
+      !Number.isFinite(audio.relief) ||
+      !Number.isFinite(audio.energy)
+    ) {
+      throw new Error(
+        `Invalid audio features at Z=${z}: ` +
+        JSON.stringify(audio)
+      );
+    }
     return height;
   }
 
   // The road, and the ground graded to meet it: level with the road surface beside it, easing back to the natural
   // ground further out. Because the ground IS the road surface under and beside the road, the road can't clip into it.
-  const roadProfile = createRoadProfile({ features, seed, naturalHeight });
+  const ROAD_PADDING = 140;
+  const roadProfile = createRoadProfile({ features, seed, naturalHeight, startZ: Math.max(0, startZ - ROAD_PADDING), endZ: endZ + ROAD_PADDING });
   const near = {};
   function baseHeight(x, z) {
     const natural = naturalHeight(x, z);
@@ -82,12 +94,12 @@ export function createTerrain({ features, seed }) {
   const base = new Float32Array(vertexCount);
   const rowRoadX = new Float32Array(rows);
   for (let iz = 0; iz < rows; iz++) {
-    const z = (iz / nz) * WORLD.length;
+    const z = startZ + (iz / nz) * (endZ - startZ);
     rowRoadX[iz] = roadCenterX(z, features, seed);
     for (let ix = 0; ix < cols; ix++) base[iz * cols + ix] = baseHeight((ix / nx - 0.5) * WORLD.width, z);
   }
   const cellX = WORLD.width / nx;
-  const cellZ = WORLD.length / nz;
+  const cellZ = (endZ - startZ) / nz;
   const slopes = new Float32Array(vertexCount);
   for (let iz = 0; iz < rows; iz++) {
     const z0 = Math.max(0, iz - 1), z1 = Math.min(nz, iz + 1);
@@ -171,10 +183,15 @@ export function createTerrain({ features, seed }) {
   let anyWater = false;
 
   for (let iz = 0; iz < rows; iz++) {
-    const z = (iz / nz) * WORLD.length;
+    const z = startZ + (iz / nz) * (endZ - startZ);
     const roadX = rowRoadX[iz];
     biomeMap.weightsAt(z, weights);   // the biome(s) here: it depends only on how far along the road we are
-    const rowT = biomeMap.partAt(z).T;
+    const part = biomeMap.partAt(z);
+    if(!part) {
+      console.error("biome lookup failed", {z, startZ, endZ, timelineLength: features.timeline?.length, parts: biomeMap.parts});
+      throw new Error(`no biome part found for Z=${z}`);
+    }
+    const rowT = part.T;
     for (let ix = 0; ix < cols; ix++) {
       const i = iz * cols + ix;
       const x = (ix / nx - 0.5) * WORLD.width;

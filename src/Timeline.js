@@ -45,7 +45,33 @@ export function attachTimeline(features) {
 }
 
 // Song time at road position z. (Without a timeline, assume the old fixed layout: the song spread over 620 units.)
+//updated to include song looping for "infinite" terrain generation
+// export function timeAtZ(features, z) {
+//   if (features.timeline) {  
+//     const length = features.timeline.length;
+
+//     //wrap global world position to current song loop
+//     const localZ = ((z % length) + length);
+//     return features.timeline.timeAt(z);
+//   }
+//   const localZ = ((z  % 620) + 620) % 620;
+//   return (localZ / 620) * features.duration;
+// }
 export function timeAtZ(features, z) {
-  if (features.timeline) return features.timeline.timeAt(z);
-  return Math.min(1, Math.max(0, z / 620)) * features.duration;
+  const timeline = features.timeline;
+
+  if (timeline) {
+    const length = timeline.length;
+
+    if (!(length > 0)) return 0;
+
+    const localZ = ((z % length) + length) % length;
+
+    return timeline.timeAt(localZ);
+  }
+
+  const length = 620;
+  const localZ = ((z % length) + length) % length;
+
+  return (localZ / length) * features.duration;
 }

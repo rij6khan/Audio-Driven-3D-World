@@ -25,14 +25,14 @@ export function setWorldLength(length) {
 // pitch, and in between they mix. Each also fades out where its own feature is faint, so a section with no clear beat
 // has no beat-driven swerve. Speed (Timeline.js) is separate: it follows the tempo.
 const ROAD = {
-  yawMelody: 30,    // the road wanders this far sideways as the melody climbs and falls
-  yawRhythm: 1.2,   // size of the beat-by-beat slalom
+  yawMelody: 12,    // the road wanders this far sideways as the melody climbs and falls
+  yawRhythm: 0.4,   // size of the beat-by-beat slalom
   liftMelody: 12,   // the road rises and falls this much with the melody
   liftRhythm: 0.8,  // size of the swell at each beat
   beatWidth: 3.0,   // how wide (in road units) each beat's swell or swerve is (wide enough that no bend is tighter than the road)
   // The original design, kept alongside the steering above: pitch and energy variation bend the road.
-  bendPitch: 20,    // the road bends sideways as the pitch rises and falls (the original strength)
-  weaveEnergy: 8,   // and weaves wider the more energetic the music is (the original strength)
+  bendPitch: 7,    // the road bends sideways as the pitch rises and falls (the original strength)
+  weaveEnergy: 4,   // and weaves wider the more energetic the music is (the original strength)
   weaveRate: 0.052, // (how quickly it weaves along the road)
 };
 
@@ -44,43 +44,164 @@ function smoothstep(a, b, x) {
 // What is steering at road position z: the music's features there, and how much of the yaw (versus the pitch) the
 // melody has. Both axes always get a share of both (0.2 to 0.8), so neither is ever left out.
 function steering(z, features) {
-  const f = sampleAudioFeatures(features, timeAtZ(features, z));
+  const time = timeAtZ(features, z);
+  const f = sampleAudioFeatures(features, time);
   return { f, toMelody: 0.2 + 0.6 * smoothstep(-0.25, 0.25, f.melodySay - f.rhythmSay) };
 }
 
 // One smooth bump per beat near z, each scaled by that beat's strength. With `alternate`, successive beats lean opposite ways.
-function beatTerm(z, beats, alternate) {
-  if (!beats) return 0;
+function beatTerm(z, beats, alternate, loopLength = null) {
+  if (!beats || !beats.z.length) return 0;
   const reach = ROAD.beatWidth * 3;
-  let lo = 0, hi = beats.z.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (beats.z[mid] < z - reach) lo = mid + 1; else hi = mid; }
+  const length = loopLength || WORLD.length;
+  if(length <= 0) return 0;
+
+  const currLoop = Math.floor(z / length);
   let sum = 0;
-  for (let k = lo; k < beats.z.length && beats.z[k] <= z + reach; k++) {
-    const d = (z - beats.z[k]) / ROAD.beatWidth;
-    sum += beats.strength[k] * Math.exp(-0.5 * d * d) * (alternate && k % 2 ? -1 : 1);
+  for (let loop = currLoop-1; loop <= currLoop + 1; loop++){
+    const localZ = z - loop * length;
+
+    // Binary search for first beat near localZ
+    let lo = 0;
+    let hi = beats.z.length;
+
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+
+      if (beats.z[mid] < localZ - reach) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+
+    for ( let k = lo; k < beats.z.length && beats.z[k] <= localZ + reach; k++) {
+      const d = (localZ - beats.z[k])
+        / ROAD.beatWidth;
+
+      const sign = alternate && k % 2 ? -1 : 1;
+
+      sum += beats.strength[k]
+        * Math.exp(-0.5 * d * d)
+        * sign;
+    }
   }
   return sum;
 }
 
 // Yaw: where the centerline is, sideways, at road position z.
+//   /previous code:
+//   export function RoadCenterX(z, features, seed = 1) {
+//   const { f, toMelody } = steering(z, features);
+//   const melody = (f.pitch - 0.5) * ROAD.yawMelody * f.melodySay;
+//   const rhythm = beatTerm(z, features.beatsZ, true, features.timeline.length) * ROAD.yawRhythm * f.rhythmSay;
+//   const bend = (f.pitch - 0.5) * ROAD.bendPitch + Math.sin(z * ROAD.weaveRate + seed) * f.energy * ROAD.weaveEnergy;
+//   return THREE.MathUtils.clamp(toMelody * melody + (1 - toMelody) * rhythm + bend, -WORLD.width * 0.32, WORLD.width * 0.32);
+// }
+function wrapRoadZ(z, length) {
+  return ((z % length) + length) % length;
+}
+
+export function rawRoadCenterX(z, features, seed = 1) {
+  const length = features.timeline.length;
+  const localZ = length > 0 ? wrapRoadZ(z, length) : z;
+
+  const { f, toMelody } = steering(localZ, features);
+
+  const melody =
+    (f.pitch - 0.5) * ROAD.yawMelody * f.melodySay;
+
+  const rhythm =
+    beatTerm(localZ, features.beatsZ, true, length) *
+    ROAD.yawRhythm * f.rhythmSay;
+
+  const bend =
+    (f.pitch - 0.5) * ROAD.bendPitch +
+    Math.sin(localZ * ROAD.weaveRate + seed) *
+    f.energy * ROAD.weaveEnergy;
+
+  return THREE.MathUtils.clamp(
+    toMelody * melody +
+    (1 - toMelody) * rhythm +
+    bend,
+    -WORLD.width * 0.32,
+    WORLD.width * 0.32
+  );
+}
+
+const ROAD_SEAM_HALF_WIDTH = 60;
+
+function seamSafeRoadCenterX(z, features, seed = 1) {
+  const length = features.timeline.length;
+
+  if (!(length > 2 * ROAD_SEAM_HALF_WIDTH)) {
+    return rawRoadCenterX(z, features, seed);
+  }
+
+  const half = ROAD_SEAM_HALF_WIDTH;
+  const localZ = wrapRoadZ(z, length);
+
+  // Away from a loop boundary, preserve normal audio steering.
+  if (localZ >= half && localZ <= length - half) {
+    return rawRoadCenterX(z, features, seed);
+  }
+
+  // Steering at the two ends of the transition region.
+  const before = rawRoadCenterX(length - half, features, seed);
+  const after = rawRoadCenterX(half, features, seed);
+
+  // Map both sides of the loop boundary into one transition.
+  const position =
+    localZ > length - half
+      ? localZ - (length - half)
+      : localZ + half;
+
+  const t = smoothstep(0, 2 * half, position);
+
+  return THREE.MathUtils.lerp(before, after, t);
+}
+
+const ROAD_CURVE_SIGMA = 9;
+const ROAD_CURVE_RADIUS = 24;
+const ROAD_SAMPLE_STEP = 3;
+
 export function roadCenterX(z, features, seed = 1) {
-  const { f, toMelody } = steering(z, features);
-  const melody = (f.pitch - 0.5) * ROAD.yawMelody * f.melodySay;
-  const rhythm = beatTerm(z, features.beatsZ, true) * ROAD.yawRhythm * f.rhythmSay;
-  const bend = (f.pitch - 0.5) * ROAD.bendPitch + Math.sin(z * ROAD.weaveRate + seed) * f.energy * ROAD.weaveEnergy;
-  return THREE.MathUtils.clamp(toMelody * melody + (1 - toMelody) * rhythm + bend, -WORLD.width * 0.32, WORLD.width * 0.32);
+  let sum = 0;
+  let totalWeight = 0;
+
+  for (
+    let offset = -ROAD_CURVE_RADIUS;
+    offset <= ROAD_CURVE_RADIUS;
+    offset += ROAD_SAMPLE_STEP
+  ) {
+    // Do not clamp to zero: samples before Z=0 must
+    // wrap to the previous song loop.
+    const sampleZ = z + offset;
+
+    const weight = Math.exp(
+      -0.5 * Math.pow(offset / ROAD_CURVE_SIGMA, 2)
+    );
+
+    sum +=
+      seamSafeRoadCenterX(sampleZ, features, seed) *
+      weight;
+
+    totalWeight += weight;
+  }
+
+  return sum / totalWeight;
 }
 
 // Pitch: how far the road is lifted above the ground it follows at road position z.
 function roadLift(z, features) {
   const { f, toMelody } = steering(z, features);
   const melody = (f.pitch - 0.5) * ROAD.liftMelody * f.melodySay;
-  const rhythm = (beatTerm(z, features.beatsZ, false) - 0.55) * ROAD.liftRhythm * f.rhythmSay; // (0.55 = the bumps' average height)
+  const rhythm = (beatTerm(z, features.beatsZ, false, features.timeline.length) - 0.55) * ROAD.liftRhythm * f.rhythmSay; // (0.55 = the bumps' average height)
   return (1 - toMelody) * melody + toMelody * rhythm;
 }
 
 export function roadHalfWidthX(z, features, seed = 1) {
-  const nextZ = Math.min(WORLD.length, z + 0.5);
+  const nextZ = z + 0.5;
   const prevZ = Math.max(0, z - 0.5);
   const dx = roadCenterX(nextZ, features, seed) - roadCenterX(prevZ, features, seed);
   const dz = nextZ - prevZ || 1;
@@ -94,17 +215,19 @@ export function roadHalfWidthX(z, features, seed = 1) {
 // the ground or floating above it.
 const PROFILE_STEP = 0.7;
 const ROAD_SMOOTH = 5;       // world units of smoothing applied to the ground height along the road
-const ROAD_MAX_SLOPE = 0.7;  // steepest grade a road may have
+const ROAD_MAX_SLOPE = 0.20;  // steepest grade a road may have
 const ROAD_ROUNDING = 2.5;   // world units of rounding applied to the road's height profile
 const CAR_REACH = 2.1;       // half a car's length: the road's direction is measured over this far ahead and behind
 const ROAD_LIFT = 0.2;       // the road surface sits this far above the graded ground it lies on
 const SEARCH = 40;           // how many profile points either side of a position are searched for the nearest road point
 
-export function createRoadProfile({ features, seed, naturalHeight }) {
-  const n = Math.ceil(WORLD.length / PROFILE_STEP) + 1;
+export function createRoadProfile({ features, seed, naturalHeight, startZ=0, endZ=WORLD.length }) {
+  const firstInd = Math.max(0, Math.round(startZ/PROFILE_STEP));
+  const lastInd = Math.round(endZ / PROFILE_STEP);
+  const n = lastInd - firstInd +1;
   const xs = new Float64Array(n), zs = new Float64Array(n), ground = new Float64Array(n), lift = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    zs[i] = Math.min(WORLD.length, i * PROFILE_STEP);
+    zs[i] = (firstInd + i) * PROFILE_STEP;
     xs[i] = roadCenterX(zs[i], features, seed);
     ground[i] = naturalHeight(xs[i], zs[i]);
     lift[i] = roadLift(zs[i], features);
@@ -118,7 +241,7 @@ export function createRoadProfile({ features, seed, naturalHeight }) {
 
   // Closest point of the road to (x, z): its distance, and the road surface height there.
   function nearest(x, z, out = {}) {
-    const guess = THREE.MathUtils.clamp(Math.round(z / PROFILE_STEP), 0, n - 1);
+    const guess = THREE.MathUtils.clamp(Math.round((z - zs[0]) / PROFILE_STEP), 0, n - 1);
     if (Math.abs(x - xs[guess]) > 62) { out.d = Infinity; out.y = 0; return out; } // far from the road: skip the search
     let best = Infinity, bestY = 0;
     for (let i = Math.max(0, guess - SEARCH); i < Math.min(n - 1, guess + SEARCH); i++) {
@@ -144,7 +267,12 @@ export function createRoadProfile({ features, seed, naturalHeight }) {
     return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
   };
   const pointAt = (z, out) => {
-    const p = THREE.MathUtils.clamp(z, 0, zs[n - 1]) / PROFILE_STEP, i = Math.min(n - 2, Math.floor(p)), t = p - i;
+    const firstZ = zs[0];
+    const lastZ = zs[n-1];
+    const clampedZ = THREE.MathUtils.clamp(z, firstZ, lastZ);
+    const p = (clampedZ - firstZ) / PROFILE_STEP;
+    const i = Math.min(n - 2, Math.floor(p));
+    const t = THREE.MathUtils.clamp(p-i, 0, 1);
     out.x = curve(xs, i, t);
     out.y = curve(ys, i, t) + ROAD_LIFT;
     out.z = zs[i] + (zs[i + 1] - zs[i]) * t;
@@ -152,6 +280,15 @@ export function createRoadProfile({ features, seed, naturalHeight }) {
   };
   function surfaceAt(z, out = {}) {
     pointAt(z, out);
+    if (!Number.isFinite(out.y)) {
+      console.error('Invalid road height:', {
+        requestedZ: z,
+        profileStart: zs[0],
+        profileEnd: zs[n - 1],
+        firstHeights: Array.from(ys.slice(0, 5)),
+        lastHeights: Array.from(ys.slice(-5))
+      });
+    }
     pointAt(z + CAR_REACH, ahead);
     pointAt(z - CAR_REACH, behind);
     const dx = ahead.x - behind.x, dy = ahead.y - behind.y, dz = ahead.z - behind.z, length = Math.hypot(dx, dy, dz) || 1;
@@ -161,8 +298,13 @@ export function createRoadProfile({ features, seed, naturalHeight }) {
   return { n, xs, ys, zs, nearest, surfaceAt };
 }
 
-export function createRoad({ profile }) {
-  const { n, xs, ys, zs } = profile;
+export function createRoad({ profile, startZ = profile.zs[0], endZ = profile.zs[profile.n-1] }) {
+  const first = Math.max(0, Math.round((startZ - profile.zs[0]) / PROFILE_STEP));
+  const last = Math.min(profile.n - 1, Math.round((endZ - profile.zs[0]) / PROFILE_STEP));
+  const n = last - first + 1;
+  const xs = profile.xs.subarray(first, last+1);
+  const ys = profile.ys.subarray(first, last+1);
+  const zs = profile.zs.subarray(first, last+1);
   const halfWidth = WORLD.roadWidth / 2;
   const positions = [];
   const uvs = [];
@@ -192,6 +334,35 @@ export function createRoad({ profile }) {
   const material = new THREE.MeshStandardMaterial({
     color: 0x333b40, roughness: 0.95, metalness: 0.02, side: THREE.DoubleSide,
   });
+
+  let sharpTurns = 0;
+
+  for (let i = 1; i < n - 1; i++) {
+    const ax = xs[i] - xs[i - 1];
+    const az = zs[i] - zs[i - 1];
+
+    const bx = xs[i + 1] - xs[i];
+    const bz = zs[i + 1] - zs[i];
+
+    const dot = ax * bx + az * bz;
+    const cross = ax * bz - az * bx;
+
+    const angle = Math.abs(Math.atan2(cross, dot));
+
+    if (angle > 0.25) {
+      sharpTurns++;
+
+      if (sharpTurns <= 10) {
+        console.warn('Sharp road turn:', {
+          z: zs[i],
+          angleDegrees: THREE.MathUtils.radToDeg(angle)
+        });
+      }
+    }
+  }
+
+  console.log('Sharp road turns:', sharpTurns);
+
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.name = 'procedural-road';

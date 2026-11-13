@@ -296,6 +296,14 @@ export function createBiomeMap({ features, seed = 1 }) {
   const dt = N > 1 ? duration / (N - 1) : 1;       // seconds between rows
   const bandSpacing = (2 * BIOME_SETTINGS.roadBandSpan) / Math.max(1, H - 1); // world units between sub-bands
 
+  const loopLength = features.timeline?.length ?? WORLD.length;
+
+  function wrapZ(z) {
+    if (loopLength <= 0) return 0;
+
+    return ((z % loopLength) + loopLength) % loopLength;
+  }
+
   // The file's biome(s), and where along the road each applies.
   const zOf = t => (features.timeline ? features.timeline.zAt(t) : (t / duration) * WORLD.length);
   const parts = findParts(samples, duration).map(p => ({ ...p, ...chooseBiome(samples, p.from, p.to), zFrom: zOf(p.from), zTo: zOf(p.to) }));
@@ -310,6 +318,7 @@ export function createBiomeMap({ features, seed = 1 }) {
     return entered - left;
   };
   function weightsAt(z, out) {
+    z = wrapZ(z);
     out.fill(0);
     let best = parts[0].biome, bestWeight = -1;
     parts.forEach((p, k) => { out[p.biome] += partWeight(k, z); });
@@ -318,13 +327,17 @@ export function createBiomeMap({ features, seed = 1 }) {
   }
   // How mountainous the road at z is (0..1): the terrain asks this to know where to raise peaks.
   const hasMountains = parts.some(p => p.biome === MOUNTAIN);
-  const mountainAt = z => { let w = 0; parts.forEach((p, k) => { if (p.biome === MOUNTAIN) w += partWeight(k, z); }); return w; };
-  const partAt = z => parts.find((p, k) => k === parts.length - 1 || z < p.zTo) ?? parts[parts.length - 1];
+  const mountainAt = z => { z = wrapZ(z); let w = 0; parts.forEach((p, k) => { if (p.biome === MOUNTAIN) w += partWeight(k, z); }); return w; };
+  const partAt = z => { 
+    const localZ = wrapZ(z); 
+    if(parts.length === 0) throw new Error("Biome map contains no parts");
+    return parts.find((p, k) => k === parts.length - 1 || z < p.zTo) ?? parts[parts.length - 1]; 
+  };
 
   // Water: the low half of the spectrum, laid across the road (time along it, frequency across it).
   const low = new Float32Array(N * H);
   samples.forEach((s, i) => { for (let u = 0; u < H; u++) low[i * H + u] = s.spectrum[u]; });
-  const secondsPerUnit = duration / WORLD.length;
+  const secondsPerUnit = duration / loopLength;
   const sigmaT = (BIOME_SETTINGS.smoothBeats * DRIVE.unitsPerBeat * secondsPerUnit) / dt;
   const sigmaB = BIOME_SETTINGS.smoothX / bandSpacing;
   const bigT = (BIOME_SETTINGS.anomalyBeats * DRIVE.unitsPerBeat * secondsPerUnit) / dt;
@@ -345,7 +358,10 @@ export function createBiomeMap({ features, seed = 1 }) {
 
   // Bilinear lookup of the water field at a ground position. Writes `water` into `out`.
   function fieldsAt(x, z, roadX, out = {}) {
-    const ti = clamp((features.timeline ? features.timeline.timeAt(z) : (z / WORLD.length) * duration) / duration, 0, 1) * (N - 1);
+    const localZ = wrapZ(z);
+    const time = features.timeline ? features.timeline.timeAt(localZ) : (localZ / loopLength) * duration;
+
+    const ti = clamp(time/duration, 0, 1) * (N-1);
     const u = clamp((x - roadX) / BIOME_SETTINGS.roadBandSpan, -1, 1); // +1 = far +x bank
     const bi = (0.5 - u / 2) * (H - 1);                                  // +x bank = bottom of the range
     const i0 = Math.max(0, Math.min(N - 2, Math.floor(ti))), b0 = Math.max(0, Math.min(H - 2, Math.floor(bi)));

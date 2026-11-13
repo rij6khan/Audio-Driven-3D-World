@@ -6,6 +6,8 @@ import { createScenery } from './PropGenerator.js';
 import { BIOMES, MOUNTAIN, blendBiomeColor, blendBiomeWeather, biomeCss } from './BiomeGenerator.js';
 import { createWeather } from './Weather.js';
 import { prepareFeatures } from './FeatureShaper.js';
+import { TerrainChunkManager } from './TerrainChunkManager.js'; 
+import { timeAtZ } from './Timeline.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -94,7 +96,7 @@ const helpBox = document.querySelector('#help');
 const seed = 1;
 let features;
 let worldGroup;
-let terrainInfo;
+let terrainInfo = null;
 let roadMesh;
 let scenery;
 let elapsed = 0;
@@ -102,6 +104,7 @@ let playing = true;
 let playerZ = 3;
 let playerX = 0;
 let shownBiome = -1;  // the biome named in the badge (it only changes once another clearly takes over)
+let chunkManager = null;
 const BASE_FOG = 0.0027, BASE_SUN = 3.0, BASE_AMBIENT = 2.0;
 const weatherNow = {};
 const keys = new Set();
@@ -110,20 +113,11 @@ const fogTarget = new THREE.Color();
 const fogRgb = [0, 0, 0];
 
 function clearWorld() {
-  if (!worldGroup) return;
-  scene.remove(worldGroup);
-  worldGroup.traverse(obj => {
-    if (obj.isInstancedMesh) obj.dispose();
-    if (obj.geometry) obj.geometry.dispose();
-    if (obj.material) {
-      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
-      materials.forEach(m => m.dispose());
-    }
-  });
-  worldGroup = null;
+  if (chunkManager) {
+    chunkManager.dispose();
+    chunkManager = null;
+  }
   terrainInfo = null;
-  roadMesh = null;
-  scenery = null;
 }
 
 // With no argument it builds the demo world from fake data; with a features object it builds from that.
@@ -131,40 +125,46 @@ function clearWorld() {
 function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
   loading.classList.remove('hidden');
   const previousLength = WORLD.length;
+  let nextManager = null;
   try {
     const worldFeatures = prepareFeatures(newFeatures);      // adds the timeline; shapes real audio's terrain
     setWorldLength(worldFeatures.timeline.length);           // the road is as long as the song takes to drive
-    const nextGroup = new THREE.Group();
-    const nextTerrain = createTerrain({ features: worldFeatures, seed });
-    nextGroup.add(nextTerrain.mesh);
-    if (nextTerrain.water) nextGroup.add(nextTerrain.water);
-    const nextRoad = createRoad({ profile: nextTerrain.roadProfile });
-    nextGroup.add(nextRoad);
-    // Scenery goes into the world group (not the scene) so clearWorld() removes it along with the terrain.
-    const nextScenery = createScenery({
-      scene: nextGroup, getTerrainHeight: nextTerrain.getHeight, biomeAt: nextTerrain.biomeAt, biomeMap: nextTerrain.biomeMap, features: worldFeatures, seed,
-    });
+    nextManager = new TerrainChunkManager({ features: worldFeatures, seed });
+    const startingChunk = nextManager.update(3);
+
+    if(!startingChunk) {
+      throw new Error('failed to create initial terrain');
+    }
 
     clearWorld();
+
     features = worldFeatures;
-    worldGroup = nextGroup;
-    terrainInfo = nextTerrain;
-    roadMesh = nextRoad;
-    scenery = nextScenery;
-    scene.add(worldGroup);
+    chunkManager = nextManager;
+    scene.add(chunkManager.group);
+    console.log('Chunk manager attached:', {
+    parentIsScene: chunkManager.group.parent === scene,
+    chunkCount: chunkManager.chunks.size,
+    children: chunkManager.group.children.length
+  });
+
+  chunkManager.group.traverse(obj => {
+    if (obj.isMesh) {
+      console.log('World mesh:', {
+        name: obj.name,
+        visible: obj.visible,
+        vertices: obj.geometry.attributes.position?.count
+      });
+    }
+  });
     // The reading behind the biome, so it can be checked and the scales tuned (see BIOME_CHOICE in BiomeGenerator.js).
-    terrainInfo.biomeMap.parts.forEach(p => console.info(
-      `[biome] ${BIOMES[p.biome].name} (${p.from.toFixed(0)}-${p.to.toFixed(0)} s) | temperature ${p.T.toFixed(2)} = average of`,
-      `centroid ${p.cues.centroidHz?.toFixed(0)} Hz -> ${p.scores[0]?.toFixed(2)},`,
-      `slope ${p.cues.slope?.toFixed(1)} dB/oct -> ${p.scores[1]?.toFixed(2)},`,
-      `treble ${p.cues.trebleDb?.toFixed(1)} dB -> ${p.scores[2]?.toFixed(2)},`,
-      `tonality ${p.cues.tonality?.toFixed(2)} -> ${p.scores[3]?.toFixed(2)}`,
-      `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB) | hill range ${p.spread.toFixed(1)}`));
+    terrainInfo = startingChunk.terrain;
     playerZ = 3;
     playerX = roadCenterX(playerZ, features, seed);
     elapsed = 0;
     shownBiome = -1;
+    console.log("endless terrain generated");
   } catch (err) {
+    nextManager?.dispose();
     setWorldLength(previousLength); // the old world stays on screen, so keep its length
     throw err;
   } finally {
@@ -175,6 +175,9 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
 /* --------------------------------- sound --------------------------------- */
 
 const DRIFT_LIMIT = 0.35;     // seconds the sound may drift from the playhead before it is re-synced
+const RESYNC_COOLDOWN = 2.0;
+let lastResyncAt = -Infinity;
+
 const SILENCE_WINDOW = 1;     // seconds of upcoming audio checked when the user turns sound on
 
 let audioBuffer = null;       // the submitted file, decoded. null until a file is submitted
@@ -249,7 +252,7 @@ function updateSoundButton() {
 }
 
 // Where the user is on the road, as a time in the song.
-function worldTime() { return features.timeline.timeAt(playerZ); }
+function worldTime() { return timeAtZ(features, playerZ); }
 
 function ensureAudioContext() {
   if (!audioContext) {
@@ -262,7 +265,14 @@ function ensureAudioContext() {
   return audioContext;
 }
 
-function audioClock() { return sourceOffset + (audioContext.currentTime - sourceStartedAt); }
+function audioClock() {
+  if(!audioBuffer || !audioContext) return 0;
+
+  const elapsedAudio = sourceOffset + (audioContext.currentTime - sourceStartedAt);
+  const duration = audioBuffer.duration;
+
+  return ((elapsedAudio % duration) + duration) % duration;
+}
 
 // Start playing the file from `offset` seconds (replacing whatever was playing).
 function startAudioAt(offset) {
@@ -271,6 +281,7 @@ function startAudioAt(offset) {
   const node = ctx.createBufferSource();
   const gain = ctx.createGain();
   node.buffer = audioBuffer;
+  node.loop = true; //allows for audio looping
   node.connect(gain);
   gain.connect(masterGain);
   const now = ctx.currentTime;
@@ -297,14 +308,48 @@ function stopAudio() {
 }
 
 // Called every frame: keep the sound exactly where the user is, and silent whenever it shouldn't play.
+// function syncAudio() {
+//   const t = worldTime();
+//   const shouldPlay = soundOn && audioBuffer && playing && !scrubbing && !document.hidden;
+//   if (!shouldPlay) { stopAudio(); return; }
+//   if (!source) { startAudioAt(t); return;}
+
+//   const duration = audioBuffer.duration;
+//   const diff = Math.abs(audioClock() - t);
+//   const drift = Math.min(diff, Math.abs(duration - diff));
+
+//   if (drift > DRIFT_LIMIT) startAudioAt(t);
+
+//   if (source && Math.random() < 0.005) {
+//     console.log('Audio sync status:', {
+//       worldTime: worldTime(),
+//       audioTime: audioClock(),
+//       playerZ,
+//       contextState: audioContext.state
+//     });
+//   }
+// }
+
+
 function syncAudio() {
-  const t = worldTime();
-  const shouldPlay = soundOn && audioBuffer && playing && !scrubbing && !document.hidden
-    && playerZ < WORLD.length - 3.05                // the journey is over: don't loop the last moments
-    && t < audioBuffer.duration - 0.1;
-  if (!shouldPlay) { stopAudio(); return; }
-  if (!source || Math.abs(audioClock() - t) > DRIFT_LIMIT) startAudioAt(t);
+  const shouldPlay =
+    soundOn &&
+    audioBuffer &&
+    playing &&
+    !scrubbing &&
+    !document.hidden;
+
+  if (!shouldPlay) {
+    stopAudio();
+    return;
+  }
+
+  if (!source) {
+    startAudioAt(worldTime());
+  }
 }
+
+
 
 function toggleSound() {
   if (!audioBuffer) {
@@ -344,6 +389,13 @@ async function handleAudioFile(file) {
     buildWorld(newFeatures);
     stopAudio();                                        // the new song replaces any sound that was playing
     audioBuffer = newBuffer;                            // only after the world built, so a failure keeps the old audio
+    console.log('Audio timing:', {
+      audioDuration: audioBuffer.duration,
+      featureDuration: features.duration,
+      timelineLength: features.timeline.length,
+      initialWorldTime: worldTime(),
+      initialSpeed: features.timeline.speedAt(worldTime())
+    });
     updateSoundButton();                                // unlocks the toggle (it stays Off until the user turns it on)
     setAudioName(file.name);
   } catch (err) {
@@ -370,7 +422,7 @@ if (audioDropBox) {
 
 // Fog, sky, sunlight and weather drift toward the biome just ahead of the car, and the badge names it.
 function updateAtmosphere(dt) {
-  const info = terrainInfo.biomeAt(playerX, Math.min(WORLD.length, playerZ + 12));
+  const info = terrainInfo.biomeAt(playerX, playerZ + 12);
   blendBiomeColor(info.weights, 'fog', fogRgb);
   fogTarget.setRGB(fogRgb[0], fogRgb[1], fogRgb[2]);
   const k = 1 - Math.exp(-dt * 1.5);
@@ -405,12 +457,18 @@ function updateCamera(dt) {
   const forward = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
   const turn = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
   scrubbing = forward !== 0;
-  if (forward !== 0) playerZ = THREE.MathUtils.clamp(playerZ + forward * dt * 60, 2, WORLD.length - 3);
+  if (forward !== 0) playerZ = Math.max(2, playerZ + forward * dt * 60);
   lookYaw = THREE.MathUtils.clamp(lookYaw + turn * dt * LOOK_SPEED, -LOOK_LIMIT, LOOK_LIMIT);
 
+  const currChunk = chunkManager.update(playerZ);
+  if(!currChunk) throw new Error('Current terrain chunk is missing');
+  terrainInfo = currChunk.terrain;
   const road = terrainInfo.roadProfile.surfaceAt(playerZ, roadPoint);
   playerX = road.x;
   camera.position.set(road.x, road.y + EYE_HEIGHT, road.z);
+  if(Math.random() < 0.005) {
+    console.log("Camera: ", {playerZ, postion:camera.position.toArray(), roadHeight: road.y, chunkIndex: chunkManager.getChunkAt(playerZ)?.index});
+  }
   // Heading is the road's, turned by the driver's head; the road's grade tilts the view less the further they look to the side.
   const heading = Math.atan2(road.tx, road.tz) - lookYaw;
   const pitch = Math.asin(road.ty) * Math.cos(lookYaw);
@@ -446,6 +504,8 @@ window.addEventListener('keydown', event => {
     lookYaw = 0;
     cAngleX = 0;
     cAngleY = 0;
+    stopAudio();
+    if (playing && soundOn && audioBuffer) startAudioAt(0);
   }
   if (key === 'c') {
     lookYaw = 0; // recenter the view along the road
@@ -490,8 +550,36 @@ function animate() {
     elapsed += dt;
     // The drive runs in real time, at a speed set by the song's tempo (see Timeline.js), so the world and the sound
     // stay together.
-    playerZ = Math.min(WORLD.length - 3, playerZ + dt * features.timeline.speedAt(worldTime()));
+    playerZ += dt * features.timeline.speedAt(worldTime());
+
+    console.log('Playback state:', {
+      playing,
+      scrubbing,
+      soundOn,
+      documentHidden: document.hidden,
+      playerZ,
+      worldTime: worldTime(),
+      audioContextState: audioContext?.state,
+      audioSourceActive: !!source
+    });
   }
+  chunkManager?.update(playerZ);
+
+  if (Math.random() < 0.005 && features?.timeline) {
+    const length = features.timeline.length;
+    const localZ = ((playerZ % length) + length) % length;
+
+    console.log('Timeline debug:', {
+      playerZ,
+      timelineLength: length,
+      localZ,
+      worldTime: worldTime(),
+      directTime: features.timeline.timeAt(localZ),
+      featureDuration: features.duration,
+      audioDuration: audioBuffer?.duration
+    });
+  }
+
   updateCamera(dt);
   updateAtmosphere(dt);
   syncAudio();
@@ -500,7 +588,7 @@ function animate() {
   sunDisk.position.set(playerX + 95, 95, playerZ + 500);
   const time = worldTime();
   const current = sampleAudioFeatures(features, time);
-  timeLabel.textContent = `${formatTime(time)} / ${formatTime(features.duration)}`;
+  timeLabel.textContent = `${formatTime(time % features.duration)} / ${formatTime(features.duration)}`;
   energyLabel.textContent = current.energy.toFixed(2);
   renderer.render(scene, camera);
 }

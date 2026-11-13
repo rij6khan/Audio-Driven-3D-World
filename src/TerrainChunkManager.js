@@ -1,0 +1,257 @@
+import * as THREE from 'three';
+
+import { createTerrain } from './TerrainGenerator.js';
+import { createRoad } from './RoadGenerator.js';
+import { createScenery } from './PropGenerator.js';
+import { createBiomeMap } from './BiomeGenerator.js';
+
+const CHUNK_LENGTH = 280;
+const CHUNKS_AHEAD = 2;
+const CHUNKS_BEHIND = 1;
+
+function disposeGroup(group) {
+  const geometries = new Set();
+  const materials = new Set();
+
+  group.traverse(obj => {
+    if (obj.geometry) {
+      geometries.add(obj.geometry);
+    }
+
+    if (obj.material) {
+      const list = Array.isArray(obj.material)
+        ? obj.material
+        : [obj.material];
+
+      list.forEach(material => materials.add(material));
+    }
+  });
+
+  geometries.forEach(geometry => geometry.dispose());
+  materials.forEach(material => material.dispose());
+}
+
+export class TerrainChunkManager {
+  constructor({ features, seed }) {
+    this.features = features;
+    this.seed = seed;
+
+    this.group = new THREE.Group();
+    this.group.name = 'endless-world';
+
+    this.chunks = new Map();
+
+    // Analyze the biome once for the entire audio file.
+    this.biomeMap = createBiomeMap({
+      features,
+      seed
+    });
+  }
+
+  createChunk(index) {
+    const startZ = index * CHUNK_LENGTH;
+    const endZ = startZ + CHUNK_LENGTH;
+
+    const group = new THREE.Group();
+    group.name = `world-chunk-${index}`;
+
+    const terrain = createTerrain({
+      features: this.features,
+      seed: this.seed,
+      startZ,
+      endZ,
+      biomeMap: this.biomeMap
+    });
+    const profile = terrain.roadProfile;
+
+    const invalidY = Array.from(profile.ys)
+      .filter(y => !Number.isFinite(y));
+
+    console.log(`Chunk ${index} road profile:`, {
+      n: profile.n,
+      firstZ: profile.zs[0],
+      lastZ: profile.zs[profile.n - 1],
+      firstY: profile.ys[0],
+      invalidYCount: invalidY.length,
+      surfaceAt3: profile.surfaceAt(3, {}),
+      surfaceAt50: profile.surfaceAt(50, {})
+    });
+
+    const geometry = terrain.mesh.geometry;
+    const positions = geometry.attributes.position.array;
+
+    let invalidCount = 0;
+
+    for (let i = 0; i < positions.length; i++) {
+      if (!Number.isFinite(positions[i])) {
+        invalidCount++;
+      }
+  }
+
+  geometry.computeBoundingBox();
+
+  console.log(`Chunk ${index} terrain:`, {
+    vertexCount: positions.length / 3,
+    invalidCount,
+    boundingBox: geometry.boundingBox,
+    startZ,
+    endZ
+  });
+
+    group.add(terrain.mesh);
+
+    if (terrain.water) {
+      group.add(terrain.water);
+    }
+
+    const road = createRoad({
+      profile: terrain.roadProfile,
+      startZ,
+      endZ
+    });
+
+    group.add(road);
+
+    createScenery({
+      scene: group,
+      getTerrainHeight: terrain.getHeight,
+      biomeAt: terrain.biomeAt,
+      biomeMap: this.biomeMap,
+      features: this.features,
+      seed: this.seed,
+      startZ,
+      endZ,
+      chunkIndex: index
+    });
+
+    group.traverse(obj => {
+      if (!obj.isInstancedMesh) return;
+
+      const dummy = new THREE.Object3D();
+
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+
+      for (let i = 0; i < obj.count; i++) {
+        obj.getMatrixAt(i, dummy.matrix);
+        dummy.matrix.decompose(
+          dummy.position,
+          dummy.quaternion,
+          dummy.scale
+        );
+
+        minZ = Math.min(minZ, dummy.position.z);
+        maxZ = Math.max(maxZ, dummy.position.z);
+        minY = Math.min(minY, dummy.position.y);
+        maxY = Math.max(maxY, dummy.position.y);
+      }
+
+      console.log(`Chunk ${index} props:`, {
+        instances: obj.count,
+        minZ,
+        maxZ,
+        minY,
+        maxY,
+        expectedStartZ: startZ,
+        expectedEndZ: endZ
+      });
+    });
+
+    return {
+      index,
+      startZ,
+      endZ,
+      group,
+      terrain,
+      dispose() {
+        disposeGroup(group);
+      }
+    };
+  }
+
+  update(playerZ) {
+    const currentIndex = Math.max(
+      0,
+      Math.floor(playerZ / CHUNK_LENGTH)
+    );
+
+    const firstIndex = Math.max(
+      0,
+      currentIndex - CHUNKS_BEHIND
+    );
+    for (const [index, chunk] of this.chunks) {
+      const next = this.chunks.get(index + 1);
+
+      if (!next) continue;
+
+      const boundaryZ = chunk.endZ;
+
+      const a = chunk.terrain.roadProfile.surfaceAt(
+        boundaryZ, {}
+      );
+
+      const b = next.terrain.roadProfile.surfaceAt(
+        boundaryZ, {}
+      );
+
+    }
+
+    const lastIndex = currentIndex + CHUNKS_AHEAD;
+
+    // Generate chunks ahead of the player.
+    for (
+      let index = firstIndex;
+      index <= lastIndex;
+      index++
+    ) {
+      if (this.chunks.has(index)) continue;
+
+      const chunk = this.createChunk(index);
+
+      this.chunks.set(index, chunk);
+      this.group.add(chunk.group);
+
+      console.log(`Generated chunk ${index}`);
+    }
+
+    // Delete distant chunks.
+    for (const [index, chunk] of this.chunks) {
+      if (index >= firstIndex && index <= lastIndex) {
+        continue;
+      }
+
+      this.group.remove(chunk.group);
+      chunk.dispose();
+      this.chunks.delete(index);
+
+      console.log(`Removed chunk ${index}`);
+    }
+
+    return this.chunks.get(currentIndex);
+  }
+
+  getChunkAt(z) {
+    const index = Math.max(
+      0,
+      Math.floor(z / CHUNK_LENGTH)
+    );
+
+    return this.chunks.get(index);
+  }
+
+  clear() {
+    for (const chunk of this.chunks.values()) {
+      this.group.remove(chunk.group);
+      chunk.dispose();
+    }
+
+    this.chunks.clear();
+  }
+
+  dispose() {
+    this.clear();
+    this.group.removeFromParent();
+  }
+}
