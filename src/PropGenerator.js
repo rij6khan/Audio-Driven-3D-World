@@ -6,7 +6,7 @@ import { timeAtZ } from './Timeline.js';
 import { createNoise } from './noise.js';
 
 // Placement attempts per 620 units of road (the original world length); scaled to the actual length below.
-const TREE_ATTEMPTS = 1100;
+const TREE_ATTEMPTS = 650;
 const ROCK_ATTEMPTS = 300;
 
 // `parent` is the object everything is added to (pass the world group, so clearWorld() removes it).

@@ -1,6 +1,6 @@
 # Audio World — Three.js procedural generation demo
 
-A Vite + Three.js prototype that builds a navigable landscape from **fake normalized audio features**. It includes audio-driven terrain elevation, a winding road, deterministic tree/rock placement, a follow camera, and a small HUD.
+A Vite + Three.js prototype that builds a navigable landscape from **fake normalized audio features**. It includes audio-driven terrain elevation, a winding road, deterministic tree/rock placement, a hill-climb-style side view with a simple vehicle, and a small HUD.
 
 ## Run it
 
@@ -22,10 +22,11 @@ npm run preview
 
 - `W` / `↑`: move forward
 - `S` / `↓`: move backward
-- `A`: move right; `D`: move left
-- `←`: move left; `→`: move right
+- `A` / `D` and `←` / `→`: look left/right in driver view
+- `Space` or **Jump**: hop over the hills
+- `V`: switch between side view and driver view
 - `R`: reset to the start
-- `Mouse click + drag`: rotate camera view
+- `Mouse click + drag`: look around in driver view
 - **Pause journey**: pause/resume the simulated traversal
 
 The demo does not play real audio yet; its fake feature timeline drives the terrain and HUD as the player travels.
@@ -37,7 +38,7 @@ The demo does not play real audio yet; its fake feature timeline drives the terr
 - `src/TerrainGenerator.js`: terrain grid, audio-to-height mapping, and road-side valley.
 - `src/RoadGenerator.js`: road centerline and road mesh.
 - `src/PropGenerator.js`: procedural tree and rock placement.
-- `src/main.js`: scene setup, controls, world assembly, and camera.
+- `src/main.js`: scene setup, controls, world assembly, vehicle, and cameras.
 
 ## Fake audio data contract
 

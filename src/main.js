@@ -15,6 +15,8 @@ const loading = document.querySelector('#loading');
 const timeLabel = document.querySelector('#time');
 const energyLabel = document.querySelector('#energy');
 const playButton = document.querySelector('#play-pause');
+const jumpButton = document.querySelector('#jump-button');
+const viewButton = document.querySelector('#view-toggle');
 const audioDropBox = document.querySelector('#audio-file');
 const volumeSlider = document.querySelector('#volume-slider');
 const volumeValue = document.querySelector('#volume-value');
@@ -34,6 +36,97 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 app.prepend(renderer.domElement);
+
+const vehicle = new THREE.Group();
+vehicle.name = 'hill-climb-vehicle';
+const vehicleBodyMaterial = new THREE.MeshStandardMaterial({ color: 0xf2f2ed, roughness: 0.38, metalness: 0.16 });
+const vehicleTrimMaterial = new THREE.MeshStandardMaterial({ color: 0x202521, roughness: 0.72 });
+const vehicleGlassMaterial = new THREE.MeshStandardMaterial({ color: 0x31434a, roughness: 0.24, metalness: 0.12 });
+const vehicleWheelMaterial = new THREE.MeshStandardMaterial({ color: 0x20211f, roughness: 0.88 });
+const vehicleHubMaterial = new THREE.MeshStandardMaterial({ color: 0xb9c0bd, metalness: 0.62, roughness: 0.3 });
+const vehicleLightMaterial = new THREE.MeshStandardMaterial({ color: 0xffe6a8, emissive: 0x664a1d, roughness: 0.25 });
+const vehicleBody = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.9, 4.5), vehicleBodyMaterial);
+vehicleBody.position.y = 1.22;
+vehicleBody.castShadow = true;
+vehicleBody.receiveShadow = true;
+vehicle.add(vehicleBody);
+const vehicleCab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.08, 2.65), vehicleBodyMaterial);
+vehicleCab.position.set(0, 2.12, -0.18);
+vehicleCab.castShadow = true;
+vehicle.add(vehicleCab);
+const vehicleRoof = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.14, 2.78), vehicleBodyMaterial);
+vehicleRoof.position.set(0, 2.73, -0.18);
+vehicleRoof.castShadow = true;
+vehicle.add(vehicleRoof);
+for (const x of [-1.14, 1.14]) {
+  for (const z of [-0.92, 0.18]) {
+    const sideWindow = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.92), vehicleGlassMaterial);
+    sideWindow.position.set(x, 2.22, z);
+    vehicle.add(sideWindow);
+  }
+  const rearSideWindow = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.48), vehicleGlassMaterial);
+  rearSideWindow.position.set(x, 2.22, -1.65);
+  vehicle.add(rearSideWindow);
+
+  const sideStep = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 1.65), vehicleTrimMaterial);
+  sideStep.position.set(x * 1.02, 0.92, -0.05);
+  vehicle.add(sideStep);
+
+  for (const z of [-0.58, 0.56]) {
+    const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.7, 0.025), vehicleTrimMaterial);
+    doorSeam.position.set(x * 1.006, 1.28, z);
+    vehicle.add(doorSeam);
+  }
+
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.27), vehicleTrimMaterial);
+  handle.position.set(x * 1.015, 1.52, -0.02);
+  vehicle.add(handle);
+
+  const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 0.32), vehicleTrimMaterial);
+  mirror.position.set(x * 1.17, 2.02, 1.0);
+  mirror.castShadow = true;
+  vehicle.add(mirror);
+
+  for (const z of [-1.28, 1.28]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.38, 20), vehicleWheelMaterial);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(x, 0.72, z);
+    wheel.castShadow = true;
+    vehicle.add(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.4, 16), vehicleHubMaterial);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(x, 0.72, z);
+    hub.castShadow = true;
+    vehicle.add(hub);
+  }
+}
+const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.46, 0.08), vehicleTrimMaterial);
+frontGrille.position.set(0, 1.5, 2.29);
+vehicle.add(frontGrille);
+for (let i = -2; i <= 2; i++) {
+  const grilleBar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.38, 0.09), vehicleHubMaterial);
+  grilleBar.position.set(i * 0.14, 1.5, 2.34);
+  vehicle.add(grilleBar);
+}
+for (const x of [-0.88, 0.88]) {
+  const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.1), vehicleLightMaterial);
+  headlight.position.set(x, 1.72, 2.3);
+  vehicle.add(headlight);
+
+  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.1), new THREE.MeshStandardMaterial({ color: 0xc74737, emissive: 0x35100a }));
+  tailLight.position.set(x, 1.65, -2.3);
+  vehicle.add(tailLight);
+}
+const spareTire = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.2, 20), vehicleWheelMaterial);
+spareTire.rotation.x = Math.PI / 2;
+spareTire.position.set(0, 1.9, -2.36);
+spareTire.castShadow = true;
+vehicle.add(spareTire);
+const spareHub = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.22, 16), vehicleHubMaterial);
+spareHub.rotation.x = Math.PI / 2;
+spareHub.position.set(0, 1.9, -2.48);
+vehicle.add(spareHub);
+scene.add(vehicle);
 
 const hemisphere = new THREE.HemisphereLight(0xe7f4ff, 0x65714e, 2.0);
 scene.add(hemisphere);
@@ -101,6 +194,9 @@ let roadMesh;
 let scenery;
 let elapsed = 0;
 let playing = true;
+let sideView = true;
+let jumpHeight = 0;
+let jumpVelocity = 0;
 let playerZ = 3;
 let playerX = 0;
 let shownBiome = -1;  // the biome named in the badge (it only changes once another clearly takes over)
@@ -111,6 +207,10 @@ const keys = new Set();
 const clock = new THREE.Clock();
 const fogTarget = new THREE.Color();
 const fogRgb = [0, 0, 0];
+
+function jump() {
+  if (jumpHeight === 0 && jumpVelocity === 0) jumpVelocity = 9.5;
+}
 
 function clearWorld() {
   if (chunkManager) {
@@ -465,7 +565,28 @@ function updateCamera(dt) {
   terrainInfo = currChunk.terrain;
   const road = terrainInfo.roadProfile.surfaceAt(playerZ, roadPoint);
   playerX = road.x;
-  camera.position.set(road.x, road.y + EYE_HEIGHT, road.z);
+  jumpVelocity -= 22 * dt;
+  jumpHeight = Math.max(0, jumpHeight + jumpVelocity * dt);
+  if (jumpHeight === 0) jumpVelocity = 0;
+  vehicle.position.set(road.x, road.y + jumpHeight, road.z);
+  vehicle.rotation.set(-Math.asin(THREE.MathUtils.clamp(road.ty, -1, 1)), Math.atan2(road.tx, road.tz), 0);
+  vehicle.visible = sideView;
+  if (sideView) {
+    if (camera.fov !== 55) {
+      camera.fov = 55;
+      camera.updateProjectionMatrix();
+    }
+    camera.position.set(road.x - 34, road.y + 13 + jumpHeight, road.z);
+    camera.lookAt(road.x, road.y + 1.4 + jumpHeight, road.z);
+    mdX = 0;
+    mdY = 0;
+    return;
+  }
+  if (camera.fov !== 65) {
+    camera.fov = 65;
+    camera.updateProjectionMatrix();
+  }
+  camera.position.set(road.x, road.y + EYE_HEIGHT + jumpHeight, road.z);
   if(Math.random() < 0.005) {
     console.log("Camera: ", {playerZ, postion:camera.position.toArray(), roadHeight: road.y, chunkIndex: chunkManager.getChunkAt(playerZ)?.index});
   }
@@ -483,7 +604,7 @@ function updateCamera(dt) {
   mdY = 0;
   camera.lookAt(
     road.x + Math.sin(heading) * Math.cos(pitch),
-    road.y + EYE_HEIGHT + Math.sin(pitch),
+    road.y + EYE_HEIGHT + jumpHeight + Math.sin(pitch),
     road.z + Math.cos(heading) * Math.cos(pitch),
   );
   camera.rotateY(cAngleY);
@@ -494,13 +615,27 @@ playButton.addEventListener('click', () => {
   playing = !playing;
   playButton.textContent = playing ? 'Pause journey' : 'Resume journey';
 });
+jumpButton.addEventListener('click', jump);
+function setSideView(enabled) {
+  sideView = enabled;
+  viewButton.textContent = sideView ? 'View: Side' : 'View: Driver';
+  lookYaw = 0;
+  cAngleX = 0;
+  cAngleY = 0;
+  mdX = 0;
+  mdY = 0;
+}
+viewButton.addEventListener('click', () => setSideView(!sideView));
 window.addEventListener('keydown', event => {
   const key = event.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
+  if (key === ' ' && !event.repeat) jump();
   keys.add(key);
   if (key === 'r') {
     playerZ = 3;
     playerX = roadCenterX(playerZ, features, seed);
+    jumpHeight = 0;
+    jumpVelocity = 0;
     lookYaw = 0;
     cAngleX = 0;
     cAngleY = 0;
@@ -512,6 +647,7 @@ window.addEventListener('keydown', event => {
     cAngleX = 0;
     cAngleY = 0;
   }
+  if (key === 'v') setSideView(!sideView);
 });
 window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
@@ -527,6 +663,7 @@ let mdX = 0;
 let mdY = 0;
 
 renderer.domElement.addEventListener('mousedown', (e) => {
+  if (sideView) return;
   isDragging = true;
   previousMousePosition = {x: e.clientX, y: e.clientY};
 });
