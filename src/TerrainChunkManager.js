@@ -32,7 +32,7 @@ function disposeGroup(group) {
 }
 
 export class TerrainChunkManager {
-  constructor({ features, seed }) {
+  constructor({ features, seed, calibration = null }) {
     this.features = features;
     this.seed = seed;
 
@@ -44,7 +44,8 @@ export class TerrainChunkManager {
     // Analyze the biome once for the entire audio file.
     this.biomeMap = createBiomeMap({
       features,
-      seed
+      seed,
+      calibration
     });
   }
 
@@ -99,6 +100,7 @@ export class TerrainChunkManager {
   });
 
     group.add(terrain.mesh);
+    group.add(terrain.far); // the land carried on to the horizon
 
     if (terrain.water) {
       group.add(terrain.water);

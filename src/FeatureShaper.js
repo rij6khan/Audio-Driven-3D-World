@@ -19,6 +19,7 @@ export const SHAPING = {
   minHeight: 1.5,
   maxHeight: 60,          // how high the ground may rise
   maxHillSlope: 1.1,      // steepest allowed ground, in height units per world unit
+  reliefSmooth: 40,       // world units of smoothing for the ground's height, so hills are broad and rolling rather than ripples
   featureSmooth: 12,      // world units of smoothing for pitch, energy and complexity, so the road's bends have no sharp corners
   salienceSmooth: 120,    // world units over which "how clear is the melody / the beat" is averaged, so the road's roles swap slowly
   // The original design, kept alongside the dB term above: quiet audio is low terrain, loud audio higher terrain.
@@ -69,6 +70,7 @@ export function prepareFeatures(features) {
       SHAPING.minHeight, SHAPING.maxHeight));
     relief = limitSlope(height, spacing, SHAPING.maxHillSlope);
   }
+  relief = gaussianSmooth(relief, SHAPING.reliefSmooth / (timeline.length / (samples.length - 1)));
   return { ...withTimeline, beatsZ, samples: samples.map((s, i) => ({ ...s, relief: relief[i], pitch: pitch[i], energy: energy[i], complexity: complexity[i], melodySay: melodySay[i], rhythmSay: rhythmSay[i] })) };
 }
 

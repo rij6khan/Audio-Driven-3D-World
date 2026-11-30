@@ -1,0 +1,40 @@
+{
+  "about": "Approved results, all Billy Joel. Biome and time of day are calculated independently, so each has its own benchmarks; a combined example is recorded as one entry in each list. 'readings' are the app's own [biome] console values. status: approved = keep this result whatever else changes; pending = the result the user wants. Run `node benchmarks.check.mjs` from the project folder to check them.",
+
+  "biome": [
+    { "song": "Lullabye (Goodnight, My Angel)", "status": "approved", "expect": "Desert",
+      "readings": { "temperature": 0.66, "moisture": 0.49, "hillRange": 18.7, "loudnessPeaksPer10s": null },
+      "cuts": null },
+    { "song": "And So It Goes", "status": "approved", "expect": "Savanna",
+      "readings": { "temperature": 0.72, "moisture": 0.50, "hillRange": 10.1, "loudnessPeaksPer10s": null },
+      "cuts": null },
+    { "song": "She's Always a Woman", "status": "approved", "expect": "Rainforest",
+      "readings": { "temperature": 0.684, "moisture": 0.707, "hillRange": 17.3, "loudnessPeaksPer10s": 4.17 },
+      "cuts": { "temperature": [0.510, 0.611], "moisture": [0.380, 0.620] } },
+    { "song": "Only the Good Die Young", "status": "approved", "expect": "Taiga",
+      "readings": { "temperature": 0.427, "moisture": 0.765, "hillRange": 21.5, "loudnessPeaksPer10s": 4.89 },
+      "cuts": { "temperature": [0.501, 0.592], "moisture": [0.573, 0.784] } },
+    { "song": "Movin' Out (Anthony's Song)", "status": "approved", "was": "Boreal bog", "expect": "Mountains",
+      "readings": { "temperature": 0.403, "moisture": 0.824, "hillRange": 13.2, "loudnessPeaksPer10s": 6.60 },
+      "cuts": { "temperature": [0.520, 0.630], "moisture": [0.550, 0.780] } }
+  ],
+
+  "timeOfDay": [
+    { "song": "Lullabye (Goodnight, My Angel)", "status": "approved", "expect": "night",
+      "readings": { "loudnessDb": -23.1, "beatClarity": 0.00, "trebleDb": -20.2 } },
+    { "song": "And So It Goes", "status": "approved", "expect": "night",
+      "readings": { "loudnessDb": -22.6, "beatClarity": 0.00, "trebleDb": -22.1 } },
+    { "song": "She's Always a Woman", "status": "approved", "expect": "night",
+      "readings": { "loudnessDb": -25.9, "beatClarity": 0.00, "trebleDb": -20.7 } },
+    { "song": "Movin' Out (Anthony's Song)", "status": "approved", "expect": "day",
+      "readings": { "loudnessDb": -21.7, "beatClarity": 0.35, "trebleDb": -14.8 } },
+    { "song": "Only the Good Die Young", "status": "approved", "was": "night", "expect": "day",
+      "readings": { "loudnessDb": -22.6, "beatClarity": 0.00, "trebleDb": -12.2 } }
+  ],
+
+  "notes": [
+    "Time of day is a fixed absolute rule, and loudness peaks play no part in it.",
+    "A biome entry is checked only when it has the cut points the app used (printed in the [biome] line). Lullabye and And So It Goes need their lines pasted again (with the new peaks and cut points) before they can be checked.",
+    "The biome check uses the default hill-range scale, not your library's ranking, so it is a close check, not an exact replay."
+  ]
+}

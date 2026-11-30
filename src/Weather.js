@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /**
  * Falling particles around the camera: snow, rain and blowing dust. Each kind has an intensity (0..1) set by the
  * biome the car is in, so weather changes as the music's biome does: the intensity decides how many of the layer's
- * particles are showing, and it fades gradually.
+ * particles are showing, and it changes instantly.
  *
  * Each kind is drawn so it reads as itself: snow is small soft round flakes drifting down, rain is thin fast
  * streaks, dust is a faint warm haze blowing sideways.
@@ -68,7 +68,7 @@ export function createWeather(scene) {
       clock += dt;
       for (const name in layers) {
         const layer = layers[name], { spec, positions, vertices } = layer;
-        layer.level += (Math.min(1, Math.max(0, target[name] ?? 0)) - layer.level) * (1 - Math.exp(-dt * 0.8));
+        layer.level = Math.min(1, Math.max(0, target[name] ?? 0)); // instant: weather changes the moment the biome does
         const shown = Math.floor(spec.count * layer.level);
         layer.points.visible = shown > 20;
         if (!layer.points.visible) continue;

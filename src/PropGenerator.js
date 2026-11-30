@@ -8,6 +8,9 @@ import { createNoise } from './noise.js';
 // Placement attempts per 620 units of road (the original world length); scaled to the actual length below.
 const TREE_ATTEMPTS = 650;
 const ROCK_ATTEMPTS = 300;
+// What ground a rock can rest on: the steepest slope (height per unit) and how far the ground may curve away beneath it (a
+// share of its radius, up or down) before it would be balanced on a ridge or hanging over an edge.
+const ROCK = { maxSlope: 0.6, maxBulge: 0.35 };
 
 // `parent` is the object everything is added to (pass the world group, so clearWorld() removes it).
 // `biomeAt(x, z)` comes from createTerrain and says which biomes (and how much water) are at a spot.
@@ -33,6 +36,23 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
 
   const trees = new THREE.Group();
   const rocks = new THREE.Group();
+
+  // A rock rests on the ground like a real one: it lies along the slope under it (not tilted at random), and sinks until
+  // its lower side is buried, so none of it hangs in the air. Where the ground is too steep to hold it, or falls away
+  // beneath it (a ridge or a ledge, which it would overhang), there is no rock. `radius` is half its width.
+  const up = new THREE.Vector3(0, 1, 0), normal = new THREE.Vector3(), lean = new THREE.Quaternion(), turn = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  function restOnGround(x, z, radius, spin) {
+    const h = getTerrainHeight(x, z);
+    const east = getTerrainHeight(x + radius, z), west = getTerrainHeight(x - radius, z);
+    const north = getTerrainHeight(x, z + radius), south = getTerrainHeight(x, z - radius);
+    const ring = (east + west + north + south) / 4;
+    const slopeX = (east - west) / (2 * radius), slopeZ = (north - south) / (2 * radius);
+    if (Math.hypot(slopeX, slopeZ) > ROCK.maxSlope || Math.abs(h - ring) > ROCK.maxBulge * radius) return null;
+    lean.setFromUnitVectors(up, normal.set(-slopeX, 1, -slopeZ).normalize());
+    euler.setFromQuaternion(lean.multiply(turn.setFromAxisAngle(up, spin)), 'XYZ');
+    return { y: Math.min(h, ring), rotation: [euler.x, euler.y, euler.z] };
+  }
 
   // Every tree is a few scaled primitives. Rather than one mesh each (thousands of draw calls on a long road),
   // parts that share a geometry and material are collected and drawn as ONE instanced mesh.
@@ -153,9 +173,9 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
       const roadX = roadCenterX(z, features, seed);
       const info = biomeAt(roadX, z);
       if (!BIOMES[info.dominant].tree.dense || rng() > 0.92) continue;
-      // wide, flat clumps of leaves high above the road (above the driver's eye line), overlapping into a canopy
-      addPart(trees, sphereGeometry, leaf, roadX + (rng() - 0.5) * 10, info.height + 11 + rng() * 5, z + (rng() - 0.5) * 3,
-        8 + rng() * 4, 2.2 + rng(), 7 + rng() * 4);
+      // wide, flat clumps of leaves very high above the road, at the tops of the tall trees, overlapping into a canopy
+      addPart(trees, sphereGeometry, leaf, roadX + (rng() - 0.5) * 12, info.height + 30 + rng() * 10, z + (rng() - 0.5) * 3,
+        14 + rng() * 6, 3 + rng() * 1.5, 12 + rng() * 5);
     }
   }
 
@@ -170,8 +190,10 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     if (roll > biome.rockDensity * 0.6 * crowdAt(x, z, busyAt(z))) continue;
     const size = 0.4 + rng() * 2.2;
     const sx = size * (0.7 + rng() * 0.5), sz = size * (0.6 + rng() * 0.6);
-    addPart(rocks, rockGeometry, colored(biome.rock, { flatShading: true }), x, info.height + size * 0.28, z,
-      sx, size * 0.45, sz, [rng(), rng() * Math.PI, rng()]);
+    const rest = restOnGround(x, z, Math.max(sx, sz), rng() * Math.PI * 2);
+    if (!rest) continue;
+    addPart(rocks, rockGeometry, colored(biome.rock, { flatShading: true }), x, rest.y + size * 0.28, z,
+      sx, size * 0.45, sz, rest.rotation);
   }
 
   buildInstances();
