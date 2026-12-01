@@ -50,6 +50,8 @@ export const BIOME_CHOICE = {
   peakDb: 3,                           // a peak is counted once the loudness has risen this many dB above the valley before it and dropped this far again (so swells count, not flicker)
   peakWindow: 10,                      // ...and peaks are counted per this many seconds
   activityDb: 10,                      // TIME OF DAY (independent of the biome): night needs quiet, calm, dark sound. A steady, clear beat counts as this many dB louder (at full beat clarity)...
+  stillQuiet: [0.12, 0.25],            // STILLNESS: the share of the sound spent more than 12 dB below its loud level that counts as none of the effect and as the full effect...
+  stillDb: 4,                          // ...which counts as this many dB quieter (long, hushed passages between swells are night music, whatever their overall loudness)
   brightDb: 6,                         // ...and so does bright sound, by this much at full brightness
   brightTreble: [-26, -5],             // brightness 0 .. 1: the energy above 4 kHz (dB, relative to all energy) that counts as none and as full
   silenceDb: -50,                      // quieter than this isn't sound, and is left out of every average
@@ -94,6 +96,14 @@ export const NIGHT = {
 // conifers with pointed crowns; desert is sand and sandstone with sparse cacti; savanna is tufted grass with scattered
 // umbrella-shaped acacias; rainforest is a dense layered canopy under heavy rain; bogs are peat moss and sparse spruce
 // under fog; marshes are reeds, sedges and open water.
+// Trees are tall: in every biome but the rainforest (whose trees are far taller still) a tree (a pine, a leafy tree or an acacia, not a bush, cactus or reed) stands 3 to 5 times as high as the car.
+// A tree's `size` is a scale that PropGenerator's shapes turn into a height; TREE_TOP is each shape's height in units of that size
+// (the top of its highest part), so the size that gives a wanted height is height / TREE_TOP. Keep both in step with the shapes.
+export const CAR_HEIGHT = 2.8;
+export const TREE_HEIGHT = [3, 5];
+const TREE_TOP = { cone: 1.345, round: 1.45, umbrella: 1.13 };
+const treeSize = shape => TREE_HEIGHT.map(h => +(h * CAR_HEIGHT / TREE_TOP[shape]).toFixed(2));
+
 export const BIOMES = [
   { id: 'tundra', name: 'Tundra', T: 0.15, M: 0.15, rough: 0.3,
     ground: [0xdce6ec, 0x9ea4a6], water: 0xa9c7d6, fog: 0xe0e9ef, rock: 0x6f7679, rockDensity: 0.45,
@@ -109,19 +119,19 @@ export const BIOMES = [
     weather: { snow: 0, rain: 0, dust: 0, fog: 0.8, sun: 1.3 } },
   { id: 'taiga', name: 'Taiga', T: 0.15, M: 0.5, rough: 0.5,
     ground: [0xe8eff2, 0xf4f8fa], water: 0x9bbccb, fog: 0xd2dde2, rock: 0x7a8187, rockDensity: 0.3,
-    tree: { shape: 'cone', colors: [0xcfddda, 0xe9f0ef, 0x2c4d40, 0xbdd0cb], density: 0.9, size: [2.2, 4.8] },
+    tree: { shape: 'cone', colors: [0xcfddda, 0xe9f0ef, 0x2c4d40, 0xbdd0cb], density: 0.9, size: treeSize('cone') },
     weather: { snow: 0.8, rain: 0, dust: 0, fog: 1.3, sun: 0.8 } },
   { id: 'forest', name: 'Temperate forest', T: 0.5, M: 0.5, rough: 0.55,
     ground: [0x3f7d3f, 0x6e8c4b], water: 0x4f8fa8, fog: 0xbcd7d9, rock: 0x777d76, rockDensity: 0.4,
-    tree: { shape: 'round', colors: [0x3c7a3c, 0x4f8f3a, 0x6aa03f, 0xc08a2e], density: 0.75, size: [2.0, 4.6] },
+    tree: { shape: 'round', colors: [0x3c7a3c, 0x4f8f3a, 0x6aa03f, 0xc08a2e], density: 0.75, thick: 4, size: treeSize('round') }, // (`thick`: dense woodland, about 4 times the trees, still well short of the rainforest),
     weather: { snow: 0, rain: 0, dust: 0, fog: 1.0, sun: 1.0 } },
   { id: 'savanna', name: 'Savanna', T: 0.85, M: 0.5, rough: 0.1,
     ground: [0xc9a94a, 0xa88b4a], water: 0x6da08c, fog: 0xeadcb4, rock: 0x9a8160, rockDensity: 0.5,
-    tree: { shape: 'umbrella', colors: [0x7f8f34, 0x95a23c], density: 0.14, size: [2.8, 5.2] },
+    tree: { shape: 'umbrella', colors: [0x7f8f34, 0x95a23c], density: 0.14, size: treeSize('umbrella') },
     weather: { snow: 0, rain: 0, dust: 0.35, fog: 0.8, sun: 1.2 } },
   { id: 'boreal-bog', name: 'Boreal bog', T: 0.15, M: 0.85, rough: 0.15,
     ground: [0x5e6e4a, 0x806a4f], water: 0x2f4a50, fog: 0xb4c2c6, rock: 0x6f777a, rockDensity: 0.25,
-    tree: { shape: 'cone', colors: [0x2b4a3d, 0x34574a], density: 0.3, size: [1.4, 3.2] },
+    tree: { shape: 'cone', colors: [0x2b4a3d, 0x34574a], density: 0.3, size: treeSize('cone') },
     weather: { snow: 0.25, rain: 0.35, dust: 0, fog: 1.9, sun: 0.6 } },
   { id: 'marsh', name: 'Marsh', T: 0.5, M: 0.85, rough: 0.1,
     ground: [0x5f7a45, 0x7e8a50], water: 0x4d7048, fog: 0xb6c8b4, rock: 0x6f7468, rockDensity: 0.1,
@@ -133,7 +143,7 @@ export const BIOMES = [
     weather: { snow: 0, rain: 1.0, dust: 0, fog: 1.9, sun: 0.6 } },
   { id: 'mountains', name: 'Mountains', T: null, M: null, rough: 1,
     ground: [0x7d817a, 0x8d8178], water: 0x6fa0b8, fog: 0xc4d0d8, rock: 0x80868a, rockDensity: 1.0,
-    tree: { shape: 'cone', colors: [0x264a3a, 0x30584a], density: 0.15, size: [1.4, 3.0], maxHeight: 35 }, // (no trees above the tree line)
+    tree: { shape: 'cone', colors: [0x264a3a, 0x30584a], density: 0.15, size: treeSize('cone'), maxHeight: 35 }, // (no trees above the tree line)
     weather: { snow: 0, rain: 0, dust: 0, fog: 0.9, sun: 1.0 } },
 ];
 export const MOUNTAIN = BIOMES.length - 1;
@@ -318,13 +328,15 @@ export function pickBiome({ warmth, moisture, ruggedness }, tCuts, mCuts) {
 }
 
 // Day or night. This depends only on how the music sounds (never on the biome, and the biome never on this): night is quiet,
-// calm and dark. `score` is the loudness (dBFS), plus a bonus for a clear beat and for a bright sound, so a loud or lively or
-// bright piece is day; night is a score below `level`.
-export function timeOfDay({ loudness, beatClarity, trebleDb }, level = DEFAULTS.nightLevel) {
+// calm and dark. `score` is the loudness (dBFS), plus a bonus for a clear beat and for a bright sound, less an allowance for long hushed
+// passages (`quiet`: the share of time 12 dB or more below the loud level), so a loud or lively or bright piece is day; night is a score below `level`.
+export function timeOfDay({ loudness, beatClarity, trebleDb, quiet = 0 }, level = DEFAULTS.nightLevel) {
   const [dark, bright] = BIOME_CHOICE.brightTreble;
   const brightness = clamp((trebleDb - dark) / (bright - dark), 0, 1);
-  const score = loudness + BIOME_CHOICE.activityDb * beatClarity + BIOME_CHOICE.brightDb * brightness;
-  return { night: score < level, score, brightness };
+  const [still0, still1] = BIOME_CHOICE.stillQuiet;
+  const stillness = clamp((quiet - still0) / (still1 - still0), 0, 1);
+  const score = loudness + BIOME_CHOICE.activityDb * beatClarity + BIOME_CHOICE.brightDb * brightness - BIOME_CHOICE.stillDb * stillness;
+  return { night: score < level, score, brightness, stillness };
 }
 
 // How much a thin low end cools the temperature reading (0 .. thinChill): none at a bass share of thinBassDb[0] or more, all of it at thinBassDb[1] or less.
@@ -333,7 +345,7 @@ export const thinChill = bassDb => BIOME_CHOICE.thinChill * clamp((bassDb - BIOM
 // Temperature, moisture and hill range of the sound between two times, and the biome they point to.
 function chooseBiome(samples, from, to, calibration) {
   const sound = samples.filter(s => s.time >= from && s.time < to && !silent(s));
-  if (!sound.length) return { biome: 0, night: false, nightScore: 0, brightness: 0, T: 0.5, M: 0.5, warmth: 0.5, moisture: 0.5, rough: 0, ruggedness: 0, peaks: 0, activity: 0, quiet: [0, 0], dynamicDb: 0, chill: 0, spread: 0, sustain: 0, level: -18, cuts: { temperature: DEFAULTS.temperatureCuts, moisture: DEFAULTS.moistureCuts[0] }, cues: {}, scores: [] };
+  if (!sound.length) return { biome: 0, night: false, nightScore: 0, brightness: 0, T: 0.5, M: 0.5, warmth: 0.5, moisture: 0.5, rough: 0, ruggedness: 0, peaks: 0, activity: 0, quiet: [0, 0], dynamicDb: 0, chill: 0, stillness: 0, spread: 0, sustain: 0, level: -18, cuts: { temperature: DEFAULTS.temperatureCuts, moisture: DEFAULTS.moistureCuts[0] }, cues: {}, scores: [] };
   const bands = sound[0].spectrum.length, half = Math.floor(bands / 2);
   const level = (s, from, to) => { let sum = 0; for (let b = from; b < to; b++) sum += s.spectrum[b]; return sum / (to - from); };
   const lows = sound.map(s => level(s, 0, half));
@@ -370,14 +382,16 @@ function chooseBiome(samples, from, to, calibration) {
 
   // Time of day, from how the music sounds (see timeOfDay). Nothing below depends on it.
   const activity = mean(sound.map(s => s.pulse ?? 0)); // beat clarity, 0 (no clear beat) .. 1 (steady, driving beat)
-  const { night, score: nightScore, brightness } = timeOfDay({ loudness: overall, beatClarity: activity, trebleDb: cues.trebleDb },
+  const loudAll = sound.map(s => s.loudness).filter(Number.isFinite), loudTop = [...loudAll].sort((x, y) => x - y)[Math.floor(0.95 * (loudAll.length - 1))] ?? 0;
+  const hushed = loudAll.length ? loudAll.filter(v => v < loudTop - BIOME_CHOICE.troughDb[1]).length / loudAll.length : 0;
+  const { night, score: nightScore, brightness, stillness } = timeOfDay({ loudness: overall, beatClarity: activity, trebleDb: cues.trebleDb, quiet: hushed },
     calibration ? calibration.nightLevel() : DEFAULTS.nightLevel);
 
   // Which cell of the 3 x 3 grid (temperature across, moisture down) the file falls in. The cut points come from the
   // library of files seen so far, so every cell fills about evenly (see Calibration.js); the defaults are plain terciles.
   const tCuts = calibration ? calibration.temperatureCuts() : DEFAULTS.temperatureCuts;
   const column = warmth < tCuts[0] ? 0 : warmth < tCuts[1] ? 1 : 2;
-  const mCuts = calibration ? calibration.moistureCuts(column) : DEFAULTS.moistureCuts[column];
+  const mCuts = calibration ? calibration.moistureCuts(column) : DEFAULTS.fixedMoistureCuts[column] ?? DEFAULTS.moistureCuts[column];
   const row = moisture < mCuts[0] ? 0 : moisture < mCuts[1] ? 1 : 2;
 
   // The terrain's shape also counts, in two ways: how TALL the hills are (the hill range) and how often the music PEAKS (swells of
@@ -394,7 +408,7 @@ function chooseBiome(samples, from, to, calibration) {
   const peaks = loud.length > 1 ? (countPeaks(loud, BIOME_CHOICE.peakDb) * BIOME_CHOICE.peakWindow) / (loud.length * spacing) : 0;
   const ruggedness = calibration ? calibration.ruggedness(spread, peaks) : Math.max(ruggednessFromSpread(spread), ruggednessFromPeaks(peaks));
   const { biome, rough } = pickBiome({ warmth, moisture, ruggedness }, tCuts, mCuts);
-  return { biome, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, quiet, dynamicDb, chill, cues, scores };
+  return { biome, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, quiet, dynamicDb, chill, stillness, cues, scores };
 }
 
 /* ------------------------------ the biome map ------------------------------ */

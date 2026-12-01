@@ -144,6 +144,7 @@ sun.shadow.camera.right = 150;
 sun.shadow.camera.top = 200;
 sun.shadow.camera.bottom = -100;
 scene.add(sun, sun.target);
+const UP = new THREE.Vector3(0, 1, 0), lightDirection = new THREE.Vector3(), lightRight = new THREE.Vector3(), lightUp = new THREE.Vector3(), lightCentre = new THREE.Vector3();
 
 // The sky: sun, moon and stars, fixed in the world relative to the starting point (see Sky.js).
 const sky = createSky(scene);
@@ -707,8 +708,20 @@ function updateAtmosphere(dt) {
   let dz = sunDirection.z + (moonDirection.z - sunDirection.z) * nightSmooth;
   const length = Math.hypot(dx, dy, dz);
   dx /= length; dy /= length; dz /= length;
-  sun.position.set(playerX + dx * 150, dy * 150, playerZ + dz * 150); // the light comes from the sun's (or moon's) place in the sky, so shadows agree with it
-  sun.target.position.set(playerX, 0, playerZ);
+  // The light comes from the sun's (or moon's) place in the sky, so shadows agree with it. Its shadow map follows the car, but only in whole
+  // texels of the map: the map is a fixed grid in the world's own frame, so an object's shadow is always drawn from the same samples and does
+  // not crawl or shimmer as the car moves (as it did when the map's centre slid smoothly with the car).
+  lightDirection.set(dx, dy, dz);
+  lightRight.crossVectors(UP, lightDirection).normalize();
+  lightUp.crossVectors(lightDirection, lightRight);
+  lightCentre.set(playerX, 0, playerZ);
+  const texelX = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+  const texelY = (sun.shadow.camera.top - sun.shadow.camera.bottom) / sun.shadow.mapSize.y;
+  const snapX = Math.round(lightCentre.dot(lightRight) / texelX) * texelX - lightCentre.dot(lightRight);
+  const snapY = Math.round(lightCentre.dot(lightUp) / texelY) * texelY - lightCentre.dot(lightUp);
+  lightCentre.addScaledVector(lightRight, snapX).addScaledVector(lightUp, snapY);
+  sun.target.position.copy(lightCentre);
+  sun.position.copy(lightCentre).addScaledVector(lightDirection, 150);
 
   // How much of the sky can be seen: rain, snow and dust, thick fog and forest cover all hide it.
   const precipitation = Math.max(wx.rain, wx.snow * 0.8, wx.dust * 0.6);
@@ -905,23 +918,28 @@ playButton.addEventListener('click', () => {
   else { stopAudio(); audioPlan = null; }  // the sound stops at once; the car slows to rest over the next DRIVE.ramp seconds
 });
 jumpButton.addEventListener('click', jump);
-// The legend names C by what it does in the current view: 'Recenter view' in the driver's seat, 'Reset Camera' in 3rd person.
+// The legend words follow the current view: C is 'Recenter view' in the driver's seat but 'Reset Camera' in 3rd person, and the look keys
+// are 'Look Around' in both (the page's 'Look in driver view' is no longer true: the 3rd-person view turns the same way).
 const legendWords = new WeakMap();
 let legendMissing = false;
+const LEGEND_RULES = [
+  { find: /re-?cent(er|re)( view)?|reset camera/i, wording: () => (thirdPerson ? 'Reset Camera' : null) },
+  { find: /\blook( in driver view| around)?\b/i,     wording: () => 'Look Around' }, // (the look keys work the same in both views now)
+];
 function updateCameraLegend() {
   let found = false;
   const walk = node => {
     if (node.nodeType === 3) {
-      if (!legendWords.has(node) && /re-?cent(er|re)( view)?|reset camera/i.test(node.nodeValue)) legendWords.set(node, node.nodeValue);
+      if (!legendWords.has(node) && LEGEND_RULES.some(rule => rule.find.test(node.nodeValue))) legendWords.set(node, node.nodeValue);
       const original = legendWords.get(node);
       if (original !== undefined) {
         found = true;
-        node.nodeValue = thirdPerson ? original.replace(/re-?cent(er|re)( view)?|reset camera/i, 'Reset Camera') : original;
+        node.nodeValue = LEGEND_RULES.reduce((text, rule) => text.replace(rule.find, rule.wording() ?? '$&'), original);
       }
     } else node.childNodes?.forEach(walk);
   };
   document.querySelectorAll('.legend, #help').forEach(walk);
-  if (!found && !legendMissing) { legendMissing = true; console.warn("[legend] no 'Recenter view' text found to relabel as 'Reset Camera'"); }
+  if (!found && !legendMissing) { legendMissing = true; console.warn("[legend] no 'Recenter view' or 'Look' text found to relabel"); }
 }
 function setSideView(enabled) {
   thirdPerson = enabled;
