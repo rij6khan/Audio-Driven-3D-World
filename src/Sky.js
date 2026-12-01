@@ -50,22 +50,38 @@ export function createSky(scene) {
   const moonBase = new THREE.Color(0xe8eefc);
   const moon = body(SKY.moon, moonBase, false); // untouched by tone mapping and exposure, so its base color never changes
 
-  // The sun as an ordinary photo shows it: a flat, clipped-white disk (no color, no detail) with a soft bloom just outside
+  // The sun as an ordinary photo shows it: a flat, nearly white disk (a hint of yellow, no detail) with a soft, bright bloom just outside
   // its edge. GLOW is how far the bloom reaches beyond the disk, as a share of the disk's diameter.
-  const GLOW = 0.5;
+  const GLOW = 0.65;
   const DISK = 1 / (1 + 2 * GLOW); // the disk's radius as a share of the sprite's
   const along = f => DISK + (1 - DISK) * f; // a point f of the way from the disk's edge to the bloom's end
   const sunMap = radialTexture([
-    [0, 'rgba(255,255,255,1)'], [DISK - 0.01, 'rgba(255,255,255,1)'], [DISK + 0.01, 'rgba(255,255,255,0.75)'],
-    [along(0.3), 'rgba(255,255,255,0.4)'], [along(0.65), 'rgba(255,255,255,0.14)'], [1, 'rgba(255,255,255,0)'],
+    [0, 'rgba(255,255,255,1)'], [DISK - 0.01, 'rgba(255,255,255,1)'], [DISK + 0.01, 'rgba(255,255,255,0.9)'],
+    [along(0.3), 'rgba(255,255,255,0.6)'], [along(0.65), 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)'],
   ]);
-  const disk = sunMap && new THREE.Sprite(new THREE.SpriteMaterial({ map: sunMap, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  const disk = sunMap && new THREE.Sprite(new THREE.SpriteMaterial({ map: sunMap, color: 0xfff8de, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
   if (disk) {
     const d = skyDirection(SKY.sun.azimuth, SKY.sun.elevation), size = (SKY.sun.size / DISK) * 2;
     disk.position.set(d.x * SKY.radius, d.y * SKY.radius, d.z * SKY.radius);
     disk.scale.set(size, size, 1);
     group.add(disk);
   }
+
+  // A little circle of clear sky behind the sun: wherever the haze (the sky is the fog's color) would wash the disk out, this patch of bluer,
+  // deeper sky is laid over it, with only a thin soft edge, and exactly as wide as the disk (not its glow). Its color is the day's haze color pulled toward clear blue each frame.
+  const CLEAR_BLUE = new THREE.Color(0x4f9ae6), clearColor = new THREE.Color();
+  const clearingMap = radialTexture([
+    [0, 'rgba(255,255,255,0.95)'], [0.85, 'rgba(255,255,255,0.95)'], [1, 'rgba(255,255,255,0)'],
+  ]);
+  const clearing = clearingMap && new THREE.Sprite(new THREE.SpriteMaterial({ map: clearingMap, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  if (clearing) {
+    const d = skyDirection(SKY.sun.azimuth, SKY.sun.elevation), size = SKY.sun.size * 2; // the circle is the disk's own size, not the glow around it
+    clearing.position.set(d.x * SKY.radius, d.y * SKY.radius, d.z * SKY.radius);
+    clearing.scale.set(size, size, 1);
+    clearing.renderOrder = 1; // under the disk
+    group.add(clearing);
+  }
+  if (disk) disk.renderOrder = 2;
 
   // Stars: the same ones every time, spread evenly over the part of the sky above the horizon haze.
   let state = 20241031;
@@ -95,9 +111,13 @@ export function createSky(scene) {
     moonState: () => ({ level: lastLevel, color: moon.material.color.getHexString(), visible: moon.visible }), // for debugging: run skyDebug() in the console
     // night: 0 = day .. 1 = night (fractional only while one piece of a compilation hands over to the next).
     // clear: how much of the sky can be seen (weather and fog lower it). moonExtinction: how many magnitudes particles dim the moon by;
-    update(camera, { night, clear, moonExtinction = 0 }) {
+    update(camera, { night, clear, sunClear = clear, skyColor = null, moonExtinction = 0 }) {
       group.position.copy(camera.position); // follow the camera's position only; never its rotation
-      if (disk) show(disk, (1 - night) * clear);
+      if (disk) show(disk, (1 - night) * clear); // fog dims the disk (and its bloom)
+      if (clearing) {
+        show(clearing, (1 - night) * sunClear); // the clear patch is not dimmed by fog: it is what lifts the haze off the sun
+        if (skyColor) clearing.material.color.copy(clearColor.copy(skyColor).lerp(CLEAR_BLUE, 0.6));
+      }
       // The moon's brightness is dimmed the way astronomers measure it: extinction in magnitudes. The light is scaled, never
       // blended with the sky, so particles change how bright the moon is and never what color it is. A screen can't show true
       // flux ratios (the moon is some 10 magnitudes brighter than any star, and must stay so), so on-screen brightness follows
