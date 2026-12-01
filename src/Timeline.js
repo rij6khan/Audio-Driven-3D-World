@@ -66,6 +66,14 @@ export function attachTimeline(features, options) {
 export function wraps(features, z) {
   return !features.timeline || features.timeline.loops !== false || z < 0;
 }
+// The same features seen as if the road looped (whatever the mode): used for the ground, so the land past either end of a road with ends
+// is exactly what a looping road would have there (only without the road). Cached, so each features object has one view.
+const loopingViews = new WeakMap();
+export function loopingView(features) {
+  if (!features.timeline || features.timeline.loops !== false) return features;
+  if (!loopingViews.has(features)) loopingViews.set(features, { ...features, timeline: { ...features.timeline, loops: true } });
+  return loopingViews.get(features);
+}
 export function loopZ(features, z) {
   const length = features.timeline?.length ?? 620;
   if (!(length > 0)) return 0;

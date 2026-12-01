@@ -4,6 +4,7 @@ import { createTerrain } from './TerrainGenerator.js';
 import { createRoad } from './RoadGenerator.js';
 import { createScenery } from './PropGenerator.js';
 import { createBiomeMap } from './BiomeGenerator.js';
+import { loopingView } from './Timeline.js';
 
 const CHUNK_LENGTH = 280;
 // Chunks are made this far ahead: 4 x 280 = 1120+ units, past where even the thinnest fog (0.0022) has hidden everything (about 1000), so no chunk's
@@ -47,7 +48,7 @@ export class TerrainChunkManager {
 
     // Analyze the biome once for the entire audio file.
     this.biomeMap = createBiomeMap({
-      features,
+      features: loopingView(features), // (the land is always that of a looping road: see createTerrain)
       seed,
       calibration
     });

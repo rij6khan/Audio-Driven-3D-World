@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sampleAudioFeatures } from './audioData.js';
-import { timeAtZ } from './Timeline.js';
+import { timeAtZ, loopingView } from './Timeline.js';
 import { createNoise } from './noise.js';
 import { WORLD, CUL_DE_SAC, createRoadProfile, roadCenterX } from './RoadGenerator.js';
 import {
@@ -28,10 +28,6 @@ const ROADBED = { flat: 6.5, far: 22 };
 
 // How the audio's hills are carried sideways, off the road: how far (world units) the pattern is shifted, how fast the shift
 // changes across the road and along it, and where (distance from the road) the shifting fades in.
-// Behind the start of the road (z < 0) the road ends in a cul-de-sac, and the land rises into a wall of hills across the whole width
-// (so the horizon too is closed), full height `height` from `to` units behind the start, so the world is not cut off there. A road
-// with ends (see Timeline.js) has the same cul-de-sac and wall past its end.
-const BACK_WALL = { from: 80, to: 220, height: 70 };
 
 const GROUND = { shear: 50, shearX: 0.02, shearZ: 0.004, fade: [10, 60] };
 
@@ -44,7 +40,10 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   const loops = features.timeline?.loops !== false;
   const length = features.timeline?.length ?? WORLD.length;
   const noise = createNoise(seed);
-  const biomeMap = sharedBiomeMap ?? createBiomeMap({ features, seed });
+  // The land is always the land of a looping road, so past either end of a road with ends it is what the loop would have there (only without
+  // the road): it matches the land beside the road near that end, and a mountain end carries on into mountains.
+  const landFeatures = loopingView(features);
+  const biomeMap = sharedBiomeMap ?? createBiomeMap({ features: landFeatures, seed });
   const nx = WORLD.terrainSegmentsX;
   const nz = Math.ceil((endZ - startZ) / CHUNK_SIZE);
   const cols = nx + 1;
@@ -53,7 +52,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
 
   // Where the road is at height z (remembered, since a whole row of ground points asks about the same z).
   let memoZ = NaN, memoX = 0;
-  const roadXAt = z => { if (z !== memoZ) { memoZ = z; memoX = roadCenterX(z, features, seed); } return memoX; };
+  const roadXAt = z => { if (z !== memoZ) { memoZ = z; memoX = roadCenterX(z, landFeatures, seed); } return memoX; };
 
   // Peak height of the mountains at (x, z), `d` units from the road.
   function peaks(x, z, d, energy) {
@@ -78,7 +77,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     // The audio shapes the ground along the road only; off the road its pattern is carried sideways on a slow, wandering
     // shear, so the ground slopes across the road about as much as along it (and not in straight bands across the land).
     const away = smoothstep(GROUND.fade[0], GROUND.fade[1], Math.abs(x - roadXAt(z)));  // 0 on the road, which is untouched
-    const audio = sampleLoopedFeatures(features, z + away * GROUND.shear * noise(x * GROUND.shearX + 9.1, z * GROUND.shearZ - 4.7));
+    const audio = sampleLoopedFeatures(landFeatures, z + away * GROUND.shear * noise(x * GROUND.shearX + 9.1, z * GROUND.shearZ - 4.7));
     const rolling = noise(x * 0.016 + seed, z * 0.012) * (1.5 + audio.energy * 2);
     const detail = noise(x * 0.04, z * 0.035 + seed) * 0.65;
     // (flat biomes keep only part of the song's hills, measured from the height of a typical song)
@@ -96,8 +95,6 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
         JSON.stringify(audio)
       );
     }
-    if (z < -BACK_WALL.from) height += BACK_WALL.height * smoothstep(BACK_WALL.from, BACK_WALL.to, -z);
-    if (!loops && z > length + BACK_WALL.from) height += BACK_WALL.height * smoothstep(BACK_WALL.from, BACK_WALL.to, z - length);
     return height;
   }
 

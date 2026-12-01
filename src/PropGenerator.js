@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD, roadCenterX } from './RoadGenerator.js';
+import { WORLD, roadCenterX, CUL_DE_SAC } from './RoadGenerator.js';
 import { BIOMES } from './BiomeGenerator.js';
 import { sampleAudioFeatures } from './audioData.js';
 import { timeAtZ } from './Timeline.js';
@@ -85,18 +85,25 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     }
   }
 
+  // Trunk width as a share of the tree's height (`fraction`, diameter / height), as the x and z scale of the trunk cylinder (whose base radius
+  // is 0.22): an oak or acacia is about 7 to 8%, a spruce 4 to 5%, a rainforest giant about 5%.
+  const trunkRadius = (height, fraction) => (fraction * height) / 2 / 0.22;
+
   // Each tree shape is a few scaled primitives. `s` is the overall size, `hex` the leaf color.
   const shapes = {
     cone(x, g, z, s, hex, r) {
-      addPart(trees, trunkGeometry, trunkMaterial, x, g + s * 0.25, z, s * 0.10, s * 0.55, s * 0.10);
+      addPart(trees, trunkGeometry, trunkMaterial, x, g + s * 0.25, z, trunkRadius(s * 1.345, 0.045), s * 0.55, trunkRadius(s * 1.345, 0.045));
       addPart(trees, coneGeometry, colored(hex), x, g + s * 0.82, z, s * 0.48, s * 1.05, s * 0.48, [0, r * Math.PI, 0]);
     },
     round(x, g, z, s, hex) {
-      addPart(trees, trunkGeometry, trunkMaterial, x, g + s * 0.3, z, s * 0.10, s * 0.65, s * 0.10);
+      // a leafy tree's trunk is stout; a rainforest giant's is relatively slimmer
+      const tall = s > 25, w = trunkRadius(s * 1.45, tall ? 0.05 : 0.075);
+      addPart(trees, trunkGeometry, trunkMaterial, x, g + s * 0.3, z, w, s * 0.65, w);
       addPart(trees, sphereGeometry, colored(hex), x, g + s * 0.95, z, s * 0.55, s * 0.5, s * 0.55);
     },
     umbrella(x, g, z, s, hex) {
-      addPart(trees, trunkGeometry, trunkMaterial, x, g + s * 0.45, z, s * 0.07, s * 0.9, s * 0.07);
+      const w = trunkRadius(s * 1.13, 0.08);
+      addPart(trees, trunkGeometry, trunkMaterial, x, g + s * 0.45, z, w, s * 0.9, w);
       addPart(trees, sphereGeometry, colored(hex), x, g + s * 0.95, z, s * 0.75, s * 0.18, s * 0.75);
     },
     cactus(x, g, z, s, hex) {
@@ -115,6 +122,17 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     shrub(x, g, z, s, hex) {
       addPart(trees, sphereGeometry, colored(hex), x, g + s * 0.12, z, s * 0.45, s * 0.28, s * 0.45);
     },
+  };
+
+  // Where the road is: the corridor along it, and the cul-de-sac at each end of a road with ends. Plants and rocks keep clear of it; past the
+  // ends, where there is no road, the biome simply carries on (nothing is cleared there, apart from the cul-de-sac itself).
+  const loops = features.timeline?.loops !== false;
+  const roadStart = -(features.timeline?.culStart ?? 0); // (the road always begins in its cul-de-sac, whether or not it ends)
+  const roadStop = loops ? Infinity : (features.timeline?.length ?? 0) + (features.timeline?.culEnd ?? 0);
+  const roadCaps = [roadStart, ...(loops ? [] : [roadStop])].map(capZ => ({ z: capZ, x: roadCenterX(capZ, features, seed) }));
+  const onRoad = (x, z, margin) => {
+    if (z >= roadStart && z <= roadStop && Math.abs(x - roadCenterX(z, features, seed)) < margin) return true;
+    return roadCaps.some(cap => Math.hypot(x - cap.x, z - cap.z) < Math.max(margin, CUL_DE_SAC.radius + 1.5));
   };
 
   // Pick a biome at random in proportion to its weight, so borders blend instead of cutting.
@@ -140,7 +158,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
   for (let i = 0; i < treeAttempts; i++) {
     const z = startZ + 8 + rng() * Math.max(0, (endZ - startZ)-16);
     const x = (rng() - 0.5) * (WORLD.width - 12);
-    if (Math.abs(x - roadCenterX(z, features, seed)) < WORLD.roadWidth * 1.6) continue;
+    if (onRoad(x, z, WORLD.roadWidth * 1.6)) continue;
     const info = biomeAt(x, z);
     if (info.water > 0.03) continue; // no trees in water or on the wet shore
     const biome = BIOMES[pickBiome(info.weights)];
@@ -154,6 +172,28 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     shapes[spec.shape](x, info.height, z, size, hex, spin);
   }
 
+  // Dense woodland (a biome's `thick`, such as the temperate forest's 4): the same placement again, thick - 1 times over, so it has about
+  // `thick` times the trees of an ordinary biome, though still far fewer than the rainforest.
+  const thickest = Math.max(...BIOMES.map(b => b.tree.thick ?? 1));
+  if (thickest > 1) {
+    const attempts = Math.min(12000, Math.round((thickest - 1) * treeAttempts));
+    for (let i = 0; i < attempts; i++) {
+      const z = startZ + 8 + rng() * Math.max(0, (endZ - startZ) - 16);
+      const x = (rng() - 0.5) * (WORLD.width - 12);
+      if (onRoad(x, z, WORLD.roadWidth * 1.6)) continue;
+      const info = biomeAt(x, z);
+      if (info.water > 0.03) continue;
+      const spec = BIOMES[pickBiome(info.weights)].tree;
+      if (!spec.thick) continue;
+      const roll = rng(), colorRoll = rng(), sizeRoll = rng(), spin = rng();
+      const busy = busyAt(z);
+      if (roll > spec.density * crowdAt(x, z, busy) * (spec.thick - 1) / (thickest - 1)) continue;
+      const size = (spec.size[0] + spec.size[1]) / 2 + (sizeRoll - 0.5) * (spec.size[1] - spec.size[0]) * (0.35 + 0.65 * busy);
+      const hex = spec.colors[Math.floor(colorRoll * Math.max(1, Math.ceil(spec.colors.length * (0.4 + 0.6 * busy))))];
+      shapes[spec.shape](x, info.height, z, size, hex, spin);
+    }
+  }
+
   // A rainforest is so thick the sky is mostly hidden. On purpose, it gets many times the trees of any other biome, all of
   // them tall, plus a leafy ceiling over the road, so little light gets through (see `dense` in BiomeGenerator).
   const denseIndex = BIOMES.findIndex(b => b.tree.dense);
@@ -162,7 +202,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     for (let i = 0; i < attempts; i++) {
       const z = startZ + 8 + rng() * Math.max(0, endZ - startZ -16);
       const x = (rng() - 0.5) * (WORLD.width - 12);
-      if (Math.abs(x - roadCenterX(z, features, seed)) < WORLD.roadWidth * 1.6) continue;
+      if (onRoad(x, z, WORLD.roadWidth * 1.6)) continue;
       const info = biomeAt(x, z);
       const spec = BIOMES[info.dominant].tree;
       if (!spec.dense || info.water > 0.03) continue;
@@ -171,6 +211,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     }
     const leaf = colored(BIOMES[denseIndex].tree.colors[2]);
     for (let z = startZ + 6; z < endZ - 6; z += 8) {
+      if (z < roadStart || z > roadStop) continue; // (no ceiling over ground that has no road)
       const roadX = roadCenterX(z, features, seed);
       const info = biomeAt(roadX, z);
       if (!BIOMES[info.dominant].tree.dense || rng() > 0.92) continue;
@@ -183,7 +224,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
   for (let i = 0; i < rockAttempts; i++) {
     const z = startZ + 5 + rng() * Math.max(0, endZ - startZ -10);
     const x = (rng() - 0.5) * (WORLD.width - 8);
-    if (Math.abs(x - roadCenterX(z, features, seed)) < WORLD.roadWidth * 1.35) continue;
+    if (onRoad(x, z, WORLD.roadWidth * 1.35)) continue;
     const info = biomeAt(x, z);
     if (info.water > 0.03) continue;
     const biome = BIOMES[pickBiome(info.weights)];

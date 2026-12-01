@@ -674,7 +674,8 @@ window.addEventListener('drop', async event => {
 
 // Fog, sky, sunlight and weather drift toward the biome just ahead of the car, and the badge names it.
 function updateAtmosphere(dt) {
-  const ahead = playerZ + 12;
+  // (A road with ends keeps the atmosphere of its last biome right to the end: the land beyond it is the looped land, but the sky is not.)
+  const ahead = features.timeline.loops === false ? Math.min(playerZ + 12, features.timeline.length - 0.01) : playerZ + 12;
   const info = terrainInfo.biomeAt(playerX, ahead);
   const k = 1; // the atmosphere changes the instant the biome does: no easing anywhere
   nightSmooth += (terrainInfo.biomeMap.nightAt(ahead) - nightSmooth) * k;
@@ -730,7 +731,10 @@ function updateAtmosphere(dt) {
   renderer.toneMappingExposure = 1.12 + (NIGHT.exposure - 1.12) * nightSmooth; // a little brighter at night so the road stays easy to see
   // The moon's dimming, in astronomical magnitudes: up to 3 mag in the heaviest precipitation. Fog doesn't dim it, and neither does
   // forest cover; only a tree or hill actually in the way hides it.
-  sky.update(camera, { night: nightSmooth, clear, moonExtinction: 3 * precipitation });
+  // Haze does not hide the sun: whatever the fog, a little circle of clear sky is kept behind it (see Sky.js); only rain, snow and dust dim
+  // that circle. The disk itself is still dimmed by fog, through `clear`.
+  const sunClear = 1 - 0.92 * precipitation;
+  sky.update(camera, { night: nightSmooth, clear, sunClear, skyColor: scene.background, moonExtinction: 3 * precipitation });
   window.skyDebug = () => ({ night: nightSmooth, precipitation, ...sky.moonState() });
 
   // The biome is large-scale, so it only changes at the handover between pieces of a compilation; the hysteresis just
@@ -829,10 +833,7 @@ function restartJourney() {
   driveTo = null;
   playerX = roadCenterX(playerZ, features, seed);
   jumpHeight = 0;
-  jumpVelocity = 0;
-  lookYaw = 0;
-  cAngleX = 0;
-  cAngleY = 0;
+  jumpVelocity = 0; // (the camera's orientation is kept: the journey starting again does not reset where the person is looking)
   arrivedAt = null;
   stopAudio();
   planAudio(); // (the song starts again as the car leaves the cul-de-sac)
@@ -883,32 +884,39 @@ function updateEndModeButton() {
 endModeButton.addEventListener('click', () => {
   const next = END_MODES[(END_MODES.findIndex(mode => mode.id === endMode) + 1) % END_MODES.length];
   const timeline = features.timeline;
-  const wasLooping = endMode === 'extend', nowLooping = next.id === 'extend';
+  const nowLooping = next.id === 'extend';
   endMode = next.id;
   updateEndModeButton();
   console.info(`[end-mode] ${endMode}: road ${nowLooping ? 'continues past the song' : 'ends in a cul-de-sac'} (timeline.loops was ${timeline.loops}, car at ${playerZ.toFixed(1)} of ${timeline.length.toFixed(1)})`);
   fadeOverlay.style.opacity = '0';
   if (source) source.loop = nowLooping;
-  // 'restart' and 'stop' differ only in what the car does at the end, so nothing is rebuilt between them. Between them and
-  // 'extend' only the end of the road differs (nothing behind the last stretch of the song does), so only the chunks there are made again.
-  if (wasLooping !== nowLooping) {
-    const beyond = timeline.length - END_REBUILD;
-    if (!nowLooping && (loopCount > 0 || playerZ > timeline.length + timeline.culEnd)) {
-      // The song has already looped (or the car is past where an end could be), so there is no way for it to end where the car is: start over.
-      timeline.loops = false;
-      chunkManager.clear();
-      restartJourney();
-      showCaption('The song is past its end, so the journey restarts.');
-    } else {
-      timeline.loops = nowLooping;
-      loopCount = 0;
-      lapSeen = Math.max(0, Math.floor(playerZ / timeline.length)); // (a car already past the song's end has not looped in this mode)
-      chunkManager.invalidateBeyond(beyond);
-      if (nowLooping && arrivedAt !== null) { arrivedAt = null; planAudio(); } // a car waiting at the end drives on
-      showCaption(nowLooping ? 'The terrain will extend past the end of the song.' : 'The road will end in a cul-de-sac.');
-    }
-  }
+  applyRoadEnds();
 });
+
+// The road has ends in 'restart' and 'stop', and none in 'extend'. This makes the world match the mode (it runs on every mode change, and
+// every frame as a check, so the road can never disagree with what the button says).
+// 'restart' and 'stop' differ only in what the car does at the end, so nothing is rebuilt between them. Between them and
+// 'extend' only the end of the road differs (nothing behind the last stretch of the song does), so only the chunks there are made again.
+function applyRoadEnds() {
+  const timeline = features.timeline, nowLooping = endMode === 'extend';
+  if ((timeline.loops !== false) === nowLooping) return;
+  console.info(`[end-mode] road set to match "${endMode}" (timeline.loops was ${timeline.loops})`);
+  const beyond = timeline.length - END_REBUILD;
+  if (!nowLooping && (loopCount > 0 || playerZ > timeline.length + timeline.culEnd)) {
+    // The song has already looped (or the car is past where an end could be), so there is no way for it to end where the car is: start over.
+    timeline.loops = false;
+    chunkManager.clear();
+    restartJourney();
+    showCaption('The song is past its end, so the journey restarts.');
+  } else {
+    timeline.loops = nowLooping;
+    loopCount = 0;
+    lapSeen = Math.max(0, Math.floor(playerZ / timeline.length)); // (a car already past the song's end has not looped in this mode)
+    chunkManager.invalidateBeyond(beyond);
+    if (nowLooping && arrivedAt !== null) { arrivedAt = null; planAudio(); } // a car waiting at the end drives on
+    showCaption(nowLooping ? 'The terrain will extend past the end of the song.' : 'The road will end in a cul-de-sac.');
+  }
+}
 updateEndModeButton();
 
 playButton.addEventListener('click', () => {
@@ -1001,6 +1009,7 @@ const BRAKE_DECEL = 1.2; // units/s^2: slowing faster than this lights the brake
 
 // The car's motion: its speed is the song's speed at its place, times the drive level (see driveLevel).
 function updateDrive(dt) {
+  applyRoadEnds();
   const timeline = features.timeline;
   const atEnd = timeline.loops === false && playerZ >= timeline.length; // (a road with ends: the car stops once it is past the song)
   const target = playing && !atEnd ? 1 : 0;
