@@ -219,8 +219,8 @@ let playerX = 0;
 // 'restart': the car slows to a stop in a cul-de-sac at the road's end, then the journey begins again. 'stop': it stops there for good.
 const END_MODES = [
   { id: 'extend', label: 'Extend terrain' },
-  { id: 'restart', label: 'Restart journey' },
   { id: 'stop', label: 'Stop car' },
+  { id: 'restart', label: 'Restart journey' },
 ];
 let endMode = 'extend';
 let sourceFeatures = null;        // the file's features as analyzed, so the world can be rebuilt when the end mode changes
@@ -879,7 +879,12 @@ const fadeOverlay = document.createElement('div');
 fadeOverlay.style.cssText = `position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:50;transition:opacity ${FADE_TIME}s ease`;
 document.body.appendChild(fadeOverlay);
 function updateEndModeButton() {
-  endModeButton.textContent = `At song end: ${END_MODES.find(mode => mode.id === endMode).label}`;
+  const at = END_MODES.findIndex(mode => mode.id === endMode);
+  const hint = document.createElement('small');
+  hint.textContent = ` (click for ${END_MODES[(at + 1) % END_MODES.length].label})`;
+  hint.style.cssText = 'font-size:0.8em;opacity:0.55;font-weight:400';
+  endModeButton.textContent = `At song end: ${END_MODES[at].label}`;
+  endModeButton.append(hint);
 }
 endModeButton.addEventListener('click', () => {
   const next = END_MODES[(END_MODES.findIndex(mode => mode.id === endMode) + 1) % END_MODES.length];
@@ -919,12 +924,13 @@ function applyRoadEnds() {
 }
 updateEndModeButton();
 
-playButton.addEventListener('click', () => {
+function togglePlaying() {
   playing = !playing;
   playButton.textContent = playing ? 'Pause journey' : 'Resume journey';
   if (playing) planAudio();                // the song resumes, timed to be in step as the car is back to full speed
   else { stopAudio(); audioPlan = null; }  // the sound stops at once; the car slows to rest over the next DRIVE.ramp seconds
-});
+}
+playButton.addEventListener('click', togglePlaying);
 jumpButton.addEventListener('click', jump);
 // The legend words follow the current view: C is 'Recenter view' in the driver's seat but 'Reset Camera' in 3rd person, and the look keys
 // are 'Look Around' in both (the page's 'Look in driver view' is no longer true: the 3rd-person view turns the same way).
@@ -946,7 +952,7 @@ function updateCameraLegend() {
       }
     } else node.childNodes?.forEach(walk);
   };
-  document.querySelectorAll('.legend, #help').forEach(walk);
+  document.querySelectorAll('#help').forEach(walk);
   if (!found && !legendMissing) { legendMissing = true; console.warn("[legend] no 'Recenter view' or 'Look' text found to relabel"); }
 }
 function setSideView(enabled) {
@@ -962,12 +968,23 @@ function setSideView(enabled) {
 viewButton.addEventListener('click', () => setSideView(!thirdPerson));
 viewButton.textContent = thirdPerson ? 'View: 3rd person' : 'View: Driver';
 updateCameraLegend();
+// The legend says what P does (added to the end of the page's legend, in the same style as its other entries).
+const legendBox = document.querySelector('#help');
+if (legendBox && legendBox.appendChild) {
+  const pauseHint = document.createElement('span');
+  pauseHint.append(' \u00b7 Pause/Resume: ');
+  const pauseKey = document.createElement('b');
+  pauseKey.textContent = 'P';
+  pauseHint.append(pauseKey);
+  legendBox.appendChild(pauseHint);
+}
 window.addEventListener('keydown', event => {
   const key = event.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
   if (key === ' ' && !event.repeat) jump();
   keys.add(key);
   if (key === 'r') restartJourney();
+  if (key === 'p' && !event.repeat) togglePlaying();
   if (key === 'c') {
     lookYaw = 0; // recenter the view along the road
     cAngleX = 0;
