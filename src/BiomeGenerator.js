@@ -43,6 +43,7 @@ export const BIOME_CHOICE = {
   trebleDb: [-5, -26],         // energy above 4 kHz relative to all energy (dB)
   tonality: [0.25, 0.75],      // 0 = noise-like, 1 = one clear tone stands out (the average of the per-moment values)
   sustainDry: -0.20, sustainWet: -0.03, // low-half average level minus its own 95th-percentile level: at or below sustainDry (-16 dB, a very dynamic file) is the driest, at or above sustainWet (-2 dB, a steady, heavily compressed one) the wettest
+  troughDb: [6, 12],                   // how far below the file's loud level (95th percentile of loudness) a moment counts as a trough, for the quiet-time share logged in chooseBiome
   shapeWeight: 0.8,                    // how much the terrain's shape counts beside temperature and moisture (0 = not at all): a file close to the border of two biomes goes to the one whose usual ground suits its hills (see `rough` below)
   peakDb: 3,                           // a peak is counted once the loudness has risen this many dB above the valley before it and dropped this far again (so swells count, not flicker)
   peakWindow: 10,                      // ...and peaks are counted per this many seconds
@@ -285,6 +286,23 @@ function countPeaks(values, prominence) {
   return count;
 }
 
+// Log-only diagnostics of the beat, from the loudness series alone (independent of the `pulse` detector): the tempo (BPM) at which the
+// loudness rises line up best with themselves, and how steady that tempo is (autocorrelation there, 0 .. 1).
+function beatStats(loud, spacing) {
+  if (loud.length < 40 || !(spacing > 0)) return { tempo: 0, steady: 0 };
+  const rise = loud.map((v, i) => (i ? Math.max(0, v - loud[i - 1]) : 0));
+  const mu = rise.reduce((a, v) => a + v, 0) / rise.length, x = rise.map(v => v - mu);
+  const energy = x.reduce((a, v) => a + v * v, 0) || 1e-12;
+  let best = 0, bestLag = 0;
+  for (let lag = Math.max(1, Math.round(60 / 200 / spacing)); lag <= Math.min(x.length >> 1, Math.round(60 / 40 / spacing)); lag++) {
+    let c = 0;
+    for (let i = lag; i < x.length; i++) c += x[i] * x[i - lag];
+    c /= energy;
+    if (c > best) { best = c; bestLag = lag; }
+  }
+  return { tempo: bestLag ? 60 / (bestLag * spacing) : 0, steady: Math.max(0, Math.min(1, best)) };
+}
+
 // The biome for a file's readings. Mountains are the most rugged files (ruggedness 1 - mountainShare or more). For every other biome,
 // where the file sits on the grid (in cell widths: temperature `warmth` across between the cut points `tCuts`, `moisture` down between
 // `mCuts`) is compared with each biome's own cell and usual ruggedness, and the closest wins. With shapeWeight 0 that is exactly the
@@ -316,7 +334,7 @@ export function timeOfDay({ loudness, beatClarity, trebleDb }, level = DEFAULTS.
 // Temperature, moisture and hill range of the sound between two times, and the biome they point to.
 function chooseBiome(samples, from, to, calibration) {
   const sound = samples.filter(s => s.time >= from && s.time < to && !silent(s));
-  if (!sound.length) return { biome: 0, night: false, nightScore: 0, brightness: 0, T: 0.5, M: 0.5, warmth: 0.5, moisture: 0.5, rough: 0, ruggedness: 0, peaks: 0, activity: 0, spread: 0, sustain: 0, level: -18, cuts: { temperature: DEFAULTS.temperatureCuts, moisture: DEFAULTS.moistureCuts[0] }, cues: {}, scores: [] };
+  if (!sound.length) return { biome: 0, night: false, nightScore: 0, brightness: 0, T: 0.5, M: 0.5, warmth: 0.5, moisture: 0.5, rough: 0, ruggedness: 0, peaks: 0, activity: 0, quiet: [0, 0], dynamicDb: 0, beat: { tempo: 0, steady: 0 }, spread: 0, sustain: 0, level: -18, cuts: { temperature: DEFAULTS.temperatureCuts, moisture: DEFAULTS.moistureCuts[0] }, cues: {}, scores: [] };
   const bands = sound[0].spectrum.length, half = Math.floor(bands / 2);
   const level = (s, from, to) => { let sum = 0; for (let b = from; b < to; b++) sum += s.spectrum[b]; return sum / (to - from); };
   const lows = sound.map(s => level(s, 0, half));
@@ -366,11 +384,18 @@ function chooseBiome(samples, from, to, calibration) {
   // loudness per 10 seconds, counted before the ground is smoothed, which would erase the short ones). A file is as rugged as the
   // larger of the two (see Calibration.js); the most rugged are mountains, and the rest of the biomes also take it into account.
   const loud = sound.map(s => s.loudness).filter(Number.isFinite);
+  // Quiet time (logged only, not yet used to decide anything): the share of the sound spent in troughs, more than 6 and more than 12 dB
+  // below the file's loud level. A sparse song (a stomp and a clap, with silence between) spends most of its time there; a dense one, little.
+  const loudSorted = [...loud].sort((x, y) => x - y);
+  const loudLevel = loudSorted.length ? loudSorted[Math.floor(0.95 * (loudSorted.length - 1))] : 0;
+  const quiet = BIOME_CHOICE.troughDb.map(db => (loud.length ? loud.filter(v => v < loudLevel - db).length / loud.length : 0));
   const spacing = samples.length > 1 ? (samples[samples.length - 1].time - samples[0].time) / (samples.length - 1) : 0.25; // seconds between samples
+  const dynamicDb = loudSorted.length ? loudLevel - loudSorted[Math.floor(0.05 * (loudSorted.length - 1))] : 0; // loudness range, 95th minus 5th percentile (logged only)
+  const beat = beatStats(loud, spacing);
   const peaks = loud.length > 1 ? (countPeaks(loud, BIOME_CHOICE.peakDb) * BIOME_CHOICE.peakWindow) / (loud.length * spacing) : 0;
   const ruggedness = calibration ? calibration.ruggedness(spread, peaks) : Math.max(ruggednessFromSpread(spread), ruggednessFromPeaks(peaks));
   const { biome, rough } = pickBiome({ warmth, moisture, ruggedness }, tCuts, mCuts);
-  return { biome, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, cues, scores };
+  return { biome, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, quiet, dynamicDb, beat, cues, scores };
 }
 
 /* ------------------------------ the biome map ------------------------------ */
@@ -388,6 +413,7 @@ export function createBiomeMap({ features, seed = 1, calibration = null }) {
 
   function wrapZ(z) {
     if (loopLength <= 0) return 0;
+    if (features.timeline?.loops === false && z >= 0) return Math.min(z, loopLength); // a road with ends holds its end biomes beyond them
 
     return ((z % loopLength) + loopLength) % loopLength;
   }

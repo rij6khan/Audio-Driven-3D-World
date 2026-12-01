@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sampleAudioFeatures } from './audioData.js';
-import { timeAtZ } from './Timeline.js';
+import { timeAtZ, loopZ } from './Timeline.js';
 import { limitSlope } from './FeatureShaper.js';
 
 export const WORLD = {
@@ -14,6 +14,10 @@ export const WORLD = {
 // The world's length follows the song (see Timeline.js), so it is set each time a world is built.
 const CELL_Z = 1.4;     // ground resolution along the road
 const MAX_ROWS = 3600;  // cap, so very long songs don't make an enormous mesh
+// The cul-de-sac behind the start of the road (and, on a road with ends, another past its end): the road runs on past the end (by
+// culStart or culEnd, see Timeline.js) and finishes in a round turnaround of this radius, with the car resting at its center. (The ground is graded level with it, out to its edge and a little beyond (see TerrainGenerator).)
+export const CUL_DE_SAC = { radius: 11, segments: 64 };
+
 export function setWorldLength(length) {
   WORLD.length = length;
   WORLD.terrainSegmentsZ = Math.min(MAX_ROWS, Math.ceil(length / CELL_Z));
@@ -47,6 +51,11 @@ function steering(z, features) {
   const time = timeAtZ(features, z);
   const f = sampleAudioFeatures(features, time);
   return { f, toMelody: 0.2 + 0.6 * smoothstep(-0.25, 0.25, f.melodySay - f.rhythmSay) };
+}
+
+// The length beats repeat at, for a road position z: the song's, except well along a road with ends (which has no next lap).
+function beatLoop(features, z) {
+  return features.timeline.loops === false && z >= ROAD_SEAM_HALF_WIDTH ? 1e9 : features.timeline.length;
 }
 
 // One smooth bump per beat near z, each scaled by that beat's strength. With `alternate`, successive beats lean opposite ways.
@@ -98,13 +107,13 @@ function beatTerm(z, beats, alternate, loopLength = null) {
 //   const bend = (f.pitch - 0.5) * ROAD.bendPitch + Math.sin(z * ROAD.weaveRate + seed) * f.energy * ROAD.weaveEnergy;
 //   return THREE.MathUtils.clamp(toMelody * melody + (1 - toMelody) * rhythm + bend, -WORLD.width * 0.32, WORLD.width * 0.32);
 // }
-function wrapRoadZ(z, length) {
-  return ((z % length) + length) % length;
+function wrapRoadZ(z, length, features) {
+  return features ? loopZ(features, z) : ((z % length) + length) % length;
 }
 
 export function rawRoadCenterX(z, features, seed = 1) {
   const length = features.timeline.length;
-  const localZ = length > 0 ? wrapRoadZ(z, length) : z;
+  const localZ = length > 0 ? wrapRoadZ(z, length, features) : z;
 
   const { f, toMelody } = steering(localZ, features);
 
@@ -112,7 +121,7 @@ export function rawRoadCenterX(z, features, seed = 1) {
     (f.pitch - 0.5) * ROAD.yawMelody * f.melodySay;
 
   const rhythm =
-    beatTerm(localZ, features.beatsZ, true, length) *
+    beatTerm(localZ, features.beatsZ, true, beatLoop(features, z)) *
     ROAD.yawRhythm * f.rhythmSay;
 
   const bend =
@@ -139,10 +148,11 @@ function seamSafeRoadCenterX(z, features, seed = 1) {
   }
 
   const half = ROAD_SEAM_HALF_WIDTH;
-  const localZ = wrapRoadZ(z, length);
+  const localZ = ((z % length) + length) % length;
 
-  // Away from a loop boundary, preserve normal audio steering.
-  if (localZ >= half && localZ <= length - half) {
+  // Away from a loop boundary, preserve normal audio steering. (A road with ends joins up only at its start, so that the start
+  // looks the same either way; its end is not smoothed into anything.)
+  if ((localZ >= half && localZ <= length - half) || (features.timeline.loops === false && z >= half)) {
     return rawRoadCenterX(z, features, seed);
   }
 
@@ -196,7 +206,7 @@ export function roadCenterX(z, features, seed = 1) {
 function roadLift(z, features) {
   const { f, toMelody } = steering(z, features);
   const melody = (f.pitch - 0.5) * ROAD.liftMelody * f.melodySay;
-  const rhythm = (beatTerm(z, features.beatsZ, false, features.timeline.length) - 0.55) * ROAD.liftRhythm * f.rhythmSay; // (0.55 = the bumps' average height)
+  const rhythm = (beatTerm(loopZ(features, z), features.beatsZ, false, beatLoop(features, z)) - 0.55) * ROAD.liftRhythm * f.rhythmSay; // (0.55 = the bumps' average height)
   return (1 - toMelody) * melody + toMelody * rhythm;
 }
 
@@ -222,7 +232,7 @@ const ROAD_LIFT = 0.2;       // the road surface sits this far above the graded 
 const SEARCH = 40;           // how many profile points either side of a position are searched for the nearest road point
 
 export function createRoadProfile({ features, seed, naturalHeight, startZ=0, endZ=WORLD.length }) {
-  const firstInd = Math.max(0, Math.round(startZ/PROFILE_STEP));
+  const firstInd = Math.round(startZ / PROFILE_STEP);
   const lastInd = Math.round(endZ / PROFILE_STEP);
   const n = lastInd - firstInd +1;
   const xs = new Float64Array(n), zs = new Float64Array(n), ground = new Float64Array(n), lift = new Float64Array(n);
@@ -298,7 +308,7 @@ export function createRoadProfile({ features, seed, naturalHeight, startZ=0, end
   return { n, xs, ys, zs, nearest, surfaceAt };
 }
 
-export function createRoad({ profile, startZ = profile.zs[0], endZ = profile.zs[profile.n-1] }) {
+export function createRoad({ profile, startZ = profile.zs[0], endZ = profile.zs[profile.n-1], endCap = false }) {
   const first = Math.max(0, Math.round((startZ - profile.zs[0]) / PROFILE_STEP));
   const last = Math.min(profile.n - 1, Math.round((endZ - profile.zs[0]) / PROFILE_STEP));
   const n = last - first + 1;
@@ -324,6 +334,29 @@ export function createRoad({ profile, startZ = profile.zs[0], endZ = profile.zs[
     if (i < n - 1) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
       indices.push(a, c, b, b, c, d);
+    }
+  }
+  // The turnaround: a disc centered on the road's first point, when this piece of road is the one that starts it.
+  if (first === 0 && profile.zs[0] < 0) {
+    const centre = positions.length / 3;
+    positions.push(xs[0], ys[0] + ROAD_LIFT, zs[0]);
+    uvs.push(0.5, 0);
+    for (let k = 0; k < CUL_DE_SAC.segments; k++) {
+      const a = (k / CUL_DE_SAC.segments) * Math.PI * 2;
+      positions.push(xs[0] + Math.cos(a) * CUL_DE_SAC.radius, ys[0] + ROAD_LIFT, zs[0] + Math.sin(a) * CUL_DE_SAC.radius);
+      uvs.push(0.5, 0);
+      indices.push(centre, centre + 1 + k, centre + 1 + ((k + 1) % CUL_DE_SAC.segments));
+    }
+  }
+  if (endCap && last === profile.n - 1) {
+    const e = n - 1, centre = positions.length / 3;
+    positions.push(xs[e], ys[e] + ROAD_LIFT, zs[e]);
+    uvs.push(0.5, 0);
+    for (let k = 0; k < CUL_DE_SAC.segments; k++) {
+      const a = (k / CUL_DE_SAC.segments) * Math.PI * 2;
+      positions.push(xs[e] + Math.cos(a) * CUL_DE_SAC.radius, ys[e] + ROAD_LIFT, zs[e] + Math.sin(a) * CUL_DE_SAC.radius);
+      uvs.push(0.5, 0);
+      indices.push(centre, centre + 1 + k, centre + 1 + ((k + 1) % CUL_DE_SAC.segments));
     }
   }
   const geometry = new THREE.BufferGeometry();

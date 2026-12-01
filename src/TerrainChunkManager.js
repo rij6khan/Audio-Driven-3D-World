@@ -106,13 +106,19 @@ export class TerrainChunkManager {
       group.add(terrain.water);
     }
 
-    const road = createRoad({
-      profile: terrain.roadProfile,
-      startZ,
-      endZ
-    });
+    // (A road with ends has none past its cul-de-sac, only the land.)
+    const looping = this.features.timeline?.loops !== false;
+    const roadEnd = looping ? Infinity : this.features.timeline.length + this.features.timeline.culEnd;
+    if (startZ < roadEnd) {
+      const road = createRoad({
+        profile: terrain.roadProfile,
+        startZ,
+        endZ,
+        endCap: !looping
+      });
 
-    group.add(road);
+      group.add(road);
+    }
 
     createScenery({
       scene: group,
@@ -179,10 +185,8 @@ export class TerrainChunkManager {
       Math.floor(playerZ / CHUNK_LENGTH)
     );
 
-    const firstIndex = Math.max(
-      0,
-      currentIndex - CHUNKS_BEHIND
-    );
+    // (At the start of the road this is chunk -1: the cul-de-sac and the hills behind it.)
+    const firstIndex = currentIndex - CHUNKS_BEHIND;
     for (const [index, chunk] of this.chunks) {
       const next = this.chunks.get(index + 1);
 
@@ -232,6 +236,16 @@ export class TerrainChunkManager {
     }
 
     return this.chunks.get(currentIndex);
+  }
+
+  // Forget the chunks that reach beyond road position z, so they are generated again (when the road's end has changed, say).
+  invalidateBeyond(z) {
+    for (const [index, chunk] of this.chunks) {
+      if (chunk.endZ <= z) continue;
+      this.group.remove(chunk.group);
+      chunk.dispose();
+      this.chunks.delete(index);
+    }
   }
 
   getChunkAt(z) {

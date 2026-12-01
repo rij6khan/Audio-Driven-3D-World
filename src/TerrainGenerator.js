@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { sampleAudioFeatures } from './audioData.js';
 import { timeAtZ } from './Timeline.js';
 import { createNoise } from './noise.js';
-import { WORLD, createRoadProfile, roadCenterX } from './RoadGenerator.js';
+import { WORLD, CUL_DE_SAC, createRoadProfile, roadCenterX } from './RoadGenerator.js';
 import {
   BIOMES, NIGHT, createBiomeMap, biomeGroundColor, blendBiomeColor, smoothstep,
 } from './BiomeGenerator.js';
@@ -27,6 +27,11 @@ const ROADBED = { flat: 6.5, far: 22 };
 
 // How the audio's hills are carried sideways, off the road: how far (world units) the pattern is shifted, how fast the shift
 // changes across the road and along it, and where (distance from the road) the shifting fades in.
+// Behind the start of the road (z < 0) the road ends in a cul-de-sac, and the land rises into a wall of hills across the whole width
+// (so the horizon too is closed), full height `height` from `to` units behind the start, so the world is not cut off there. A road
+// with ends (see Timeline.js) has the same cul-de-sac and wall past its end.
+const BACK_WALL = { from: 80, to: 220, height: 70 };
+
 const GROUND = { shear: 50, shearX: 0.02, shearZ: 0.004, fade: [10, 60] };
 
 // The horizon: the same ground carried outward from the generated terrain to the left and right, on a grid whose cells grow
@@ -35,6 +40,8 @@ const HORIZON = { reach: 1100, firstCell: 2.6, growth: 1.1, skirt: 12 };
 
 export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, biomeMap: sharedBiomeMap = null }) {
   const CHUNK_SIZE = 1.4;
+  const loops = features.timeline?.loops !== false;
+  const length = features.timeline?.length ?? WORLD.length;
   const noise = createNoise(seed);
   const biomeMap = sharedBiomeMap ?? createBiomeMap({ features, seed });
   const nx = WORLD.terrainSegmentsX;
@@ -88,19 +95,33 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
         JSON.stringify(audio)
       );
     }
+    if (z < -BACK_WALL.from) height += BACK_WALL.height * smoothstep(BACK_WALL.from, BACK_WALL.to, -z);
+    if (!loops && z > length + BACK_WALL.from) height += BACK_WALL.height * smoothstep(BACK_WALL.from, BACK_WALL.to, z - length);
     return height;
   }
 
   // The road, and the ground graded to meet it: level with the road surface beside it, easing back to the natural
   // ground further out. Because the ground IS the road surface under and beside the road, the road can't clip into it.
   const ROAD_PADDING = 140;
-  const roadProfile = createRoadProfile({ features, seed, naturalHeight, startZ: Math.max(0, startZ - ROAD_PADDING), endZ: endZ + ROAD_PADDING });
+  const roadEnd = loops ? Infinity : length + (features.timeline?.culEnd ?? 0); // where a road with ends finishes (in its cul-de-sac)
+  const roadProfile = createRoadProfile({ features, seed, naturalHeight, startZ: Math.min(Math.max(startZ - ROAD_PADDING, -(features.timeline?.culStart ?? 0)), roadEnd - 2), endZ: Math.min(endZ + ROAD_PADDING, roadEnd) });
   const near = {};
+  // The cul-de-sacs (round turnarounds at the ends of the road) are graded like a road as wide as they are, so their ground is
+  // level and round, too.
+  const caps = [];
+  if (roadProfile.zs[0] < 0) caps.push({ x: roadProfile.xs[0], z: roadProfile.zs[0], y: roadProfile.ys[0] });
+  const lastPoint = roadProfile.n - 1;
+  if (!loops && roadProfile.zs[lastPoint] >= roadEnd - 1) caps.push({ x: roadProfile.xs[lastPoint], z: roadProfile.zs[lastPoint], y: roadProfile.ys[lastPoint] });
   function baseHeight(x, z) {
     const natural = naturalHeight(x, z);
     roadProfile.nearest(x, z, near);
-    const grade = 1 - smoothstep(ROADBED.flat, ROADBED.far, near.d);
-    return grade > 0 ? natural + (near.y - natural) * grade : natural;
+    let d = near.d, y = near.y;
+    for (const cap of caps) {
+      const dc = Math.hypot(x - cap.x, z - cap.z) - (CUL_DE_SAC.radius - WORLD.roadWidth / 2); // (as far from a road this wide as from its edge)
+      if (dc < d) { d = dc; y = cap.y; }
+    }
+    const grade = 1 - smoothstep(ROADBED.flat, ROADBED.far, d);
+    return grade > 0 ? natural + (y - natural) * grade : natural;
   }
 
   /* ---- Pass 1: heights without water, then measure how rugged the terrain is ---- */
@@ -153,7 +174,9 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     if (out.water >= 0.02) {
       // (no water near the sides of the generated terrain either, where it has to match the horizon beyond)
       const edge = smoothstep(2, 22, WORLD.width / 2 - Math.abs(x));
-      const clear = smoothstep(WATER.roadClear[0], WATER.roadClear[1], Math.abs(x - roadX)) * edge;
+      let fromRoad = Math.abs(x - roadX);
+      for (const cap of caps) fromRoad = Math.min(fromRoad, Math.hypot(x - cap.x, z - cap.z) - (CUL_DE_SAC.radius - WORLD.roadWidth / 2)); // (water keeps clear of the round ends, too)
+      const clear = smoothstep(WATER.roadClear[0], WATER.roadClear[1], fromRoad) * edge;
       if (clear > 0) {
         const flat = 1 - smoothstep(flatLo, flatHi, slopeAt(x, z)); // lakes sit on gentle ground
         w = out.water * clear * flat;

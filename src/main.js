@@ -9,7 +9,7 @@ import { createCalibration } from './Calibration.js';
 import { createWeather } from './Weather.js';
 import { prepareFeatures } from './FeatureShaper.js';
 import { TerrainChunkManager } from './TerrainChunkManager.js'; 
-import { timeAtZ } from './Timeline.js';
+import { timeAtZ, DRIVE } from './Timeline.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -110,12 +110,15 @@ for (let i = -2; i <= 2; i++) {
   grilleBar.position.set(i * 0.14, 1.5, 2.34);
   vehicle.add(grilleBar);
 }
+// The tail lights glow dim red; the brake lights (see animate) make them bright.
+const tailLightMaterial = new THREE.MeshStandardMaterial({ color: 0xc74737, emissive: 0x35100a });
+const BRAKE_OFF = new THREE.Color(0x35100a), BRAKE_ON = new THREE.Color(0xff2a18);
 for (const x of [-0.88, 0.88]) {
   const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.1), vehicleLightMaterial);
   headlight.position.set(x, 1.72, 2.3);
   vehicle.add(headlight);
 
-  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.1), new THREE.MeshStandardMaterial({ color: 0xc74737, emissive: 0x35100a }));
+  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.1), tailLightMaterial);
   tailLight.position.set(x, 1.65, -2.3);
   vehicle.add(tailLight);
 }
@@ -204,8 +207,31 @@ let playing = true;
 let sideView = true;
 let jumpHeight = 0;
 let jumpVelocity = 0;
-let playerZ = 3;
+let playerZ = -3;                 // the journey starts at rest at the center of the cul-de-sac behind the road's start (see Timeline.js)
+// How much of the song's speed the car has: 0 at rest .. 1 at full speed. It eases (over DRIVE.ramp seconds) to 0 when the journey is
+// paused or reaches the end of a road with ends, and back to 1 when it starts or resumes.
+let driveLevel = 0, driveFrom = 0, driveTo = null, driveClock = 0;
+let audioPlan = null;             // { delay, offset }: when (seconds from now) and where to start the song, so it is in step as the car reaches full speed
+let speedNow = 0, brakeAccel = 0; // the car's speed (units/s) and how fast it is slowing (units/s^2, smoothed), for the brake lights
 let playerX = 0;
+// What happens when the song ends (the button cycles these). 'extend': the road and terrain simply carry on (the song loops).
+// 'restart': the car slows to a stop in a cul-de-sac at the road's end, then the journey begins again. 'stop': it stops there for good.
+const END_MODES = [
+  { id: 'extend', label: 'Extend terrain' },
+  { id: 'restart', label: 'Restart journey' },
+  { id: 'stop', label: 'Stop car' },
+];
+let endMode = 'extend';
+let sourceFeatures = null;        // the file's features as analyzed, so the world can be rebuilt when the end mode changes
+// How many times the song has played through while the terrain extends (a loop is the car crossing the end of the song in 'extend' mode).
+// It counts only there, and starts from zero whenever the mode is changed away from it, or the journey restarts.
+let loopCount = 0, lapSeen = 0;
+let seeking = false;              // the playhead is being dragged (the sound is silent meanwhile)
+let arrivedAt = null;             // `elapsed` when the car came to rest at the end of a road with ends
+let brakeShown = 0;               // 0..1, how brightly the brake lights are lit
+const RESTART_HOLD = 0.6;         // seconds the car sits at the end before the picture fades out
+const FADE_TIME = 0.45;
+const END_REBUILD = 124;          // the end of the road (its last stretch, the road's smoothing, and the ground graded to it) reaches this far back
 let shownBiome = -1;  // the biome named in the badge (it only changes once another clearly takes over)
 let chunkManager = null;
 const BASE_FOG = 0.0027, BASE_SUN = 3.0, BASE_AMBIENT = 2.0;
@@ -238,10 +264,10 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
   const previousLength = WORLD.length;
   let nextManager = null;
   try {
-    const worldFeatures = prepareFeatures(newFeatures);      // adds the timeline; shapes real audio's terrain
+    const worldFeatures = prepareFeatures(newFeatures, { loops: endMode === 'extend' }); // adds the timeline; shapes real audio's terrain
     setWorldLength(worldFeatures.timeline.length);           // the road is as long as the song takes to drive
     nextManager = new TerrainChunkManager({ features: worldFeatures, seed, calibration });
-    const startingChunk = nextManager.update(3);
+    const startingChunk = nextManager.update(0);
 
     if(!startingChunk) {
       throw new Error('failed to create initial terrain');
@@ -250,6 +276,9 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
     clearWorld();
 
     features = worldFeatures;
+    sourceFeatures = newFeatures;
+    arrivedAt = null;
+    fadeOverlay.style.opacity = '0';
     chunkManager = nextManager;
     scene.add(chunkManager.group);
     console.log('Chunk manager attached:', {
@@ -275,11 +304,14 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
       `slope ${p.cues.slope?.toFixed(1)} dB/oct -> ${p.scores[1]?.toFixed(2)},`,
       `treble ${p.cues.trebleDb?.toFixed(1)} dB -> ${p.scores[2]?.toFixed(2)},`,
       `tonality ${p.cues.tonality?.toFixed(2)} -> ${p.scores[3]?.toFixed(2)}`,
-      `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB) | hill range ${p.spread.toFixed(1)} | loudness peaks ${p.peaks.toFixed(2)} per 10 s`,
+      `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB, quiet time ${(p.quiet ?? [0, 0]).map(v => v.toFixed(2)).join(' / ')} (below peak level by 6 / 12 dB)) | loudness range ${(p.dynamicDb ?? 0).toFixed(1)} dB | tempo ${Math.round(p.beat?.tempo ?? 0)} BPM (steadiness ${(p.beat?.steady ?? 0).toFixed(2)}) | hill range ${p.spread.toFixed(1)} | loudness peaks ${p.peaks.toFixed(2)} per 10 s`,
       `| biome decided by: temperature ${p.warmth.toFixed(3)} (cuts ${p.cuts.temperature.map(v => v.toFixed(3))}), moisture ${p.moisture.toFixed(3)} (cuts ${p.cuts.moisture.map(v => v.toFixed(3))}), ruggedness ${p.ruggedness.toFixed(2)} (shape ${p.rough.toFixed(2)})`,
       `| time of day decided by: score ${p.nightScore.toFixed(1)} = loudness ${p.level.toFixed(1)} + beat ${p.activity.toFixed(2)} x ${BIOME_CHOICE.activityDb} + brightness ${p.brightness.toFixed(2)} x ${BIOME_CHOICE.brightDb} (night below ${calibration.nightLevel()})`));
-    playerZ = 3;
+    playerZ = -features.timeline.culStart;
     playerX = roadCenterX(playerZ, features, seed);
+    driveLevel = 0; driveTo = null;
+    loopCount = 0; lapSeen = 0;
+    planAudio();
     elapsed = 0;
     shownBiome = -1;
     nightSmooth = terrainInfo.biomeMap.nightAt(playerZ);
@@ -372,8 +404,32 @@ function updateSoundButton() {
   soundButton.setAttribute('aria-disabled', String(!audioBuffer));
 }
 
+const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+// The song's speed on the road at position z (the car's speed at full drive).
+function roadSpeed(z) {
+  const timeline = features.timeline;
+  if (z < 0) return timeline.first;
+  if (timeline.loops === false && z > timeline.length) return timeline.last;
+  return timeline.speedAt(timeAtZ(features, z));
+}
+// The song time at road position z (negative before the start, as if the road ran on at the song's first speed).
+function songTimeAt(z) { return z < 0 ? z / features.timeline.first : timeAtZ(features, z); }
+
+// Plan when and where the song starts, so that it is in step with the road at the moment the car is back to full speed. The car, at
+// drive level l, takes DRIVE.ramp seconds to reach full speed and covers about  speed x ramp x (1 + l) / 2  of road doing it, so
+// that is where it will be then; the song, played from `offset` for that many seconds, has to be at that place's time. That gives
+// offset = (song time there) - ramp. (From rest, in the middle of a song, this is half a ramp before where the car stopped, so the
+// song picks up where it left off, with no delay. At the start of the road it is before the song's beginning, so the song waits.)
+function planAudio() {
+  const ramp = DRIVE.ramp, steps = 20;
+  let z = playerZ;
+  for (let k = 0; k < steps; k++) z += roadSpeed(z) * (driveLevel + (1 - driveLevel) * ease((k + 0.5) / steps)) * ramp / steps;
+  const start = songTimeAt(z) - ramp;
+  audioPlan = { delay: Math.max(0, -start), offset: Math.max(0, start) };
+}
+
 // Where the user is on the road, as a time in the song.
-function worldTime() { return timeAtZ(features, playerZ); }
+function worldTime() { return Math.max(0, songTimeAt(playerZ)); } // (in the run-out before the start the song has not begun)
 
 function ensureAudioContext() {
   if (!audioContext) {
@@ -402,7 +458,7 @@ function startAudioAt(offset) {
   const node = ctx.createBufferSource();
   const gain = ctx.createGain();
   node.buffer = audioBuffer;
-  node.loop = true; //allows for audio looping
+  node.loop = features.timeline.loops !== false; // only a road that loops has a song that does
   node.connect(gain);
   gain.connect(masterGain);
   const now = ctx.currentTime;
@@ -429,44 +485,32 @@ function stopAudio() {
 }
 
 // Called every frame: keep the sound exactly where the user is, and silent whenever it shouldn't play.
-// function syncAudio() {
-//   const t = worldTime();
-//   const shouldPlay = soundOn && audioBuffer && playing && !scrubbing && !document.hidden;
-//   if (!shouldPlay) { stopAudio(); return; }
-//   if (!source) { startAudioAt(t); return;}
-
-//   const duration = audioBuffer.duration;
-//   const diff = Math.abs(audioClock() - t);
-//   const drift = Math.min(diff, Math.abs(duration - diff));
-
-//   if (drift > DRIFT_LIMIT) startAudioAt(t);
-
-//   if (source && Math.random() < 0.005) {
-//     console.log('Audio sync status:', {
-//       worldTime: worldTime(),
-//       audioTime: audioClock(),
-//       playerZ,
-//       contextState: audioContext.state
-//     });
-//   }
-// }
-
-
-function syncAudio() {
+function syncAudio(dt) {
+  if (audioPlan) audioPlan.delay -= dt;
   const shouldPlay =
     soundOn &&
     audioBuffer &&
     playing &&
     !scrubbing &&
+    !seeking &&
     !document.hidden;
 
   if (!shouldPlay) {
     stopAudio();
+    if (audioPlan && audioPlan.delay <= 0) audioPlan = null; // (the moment passed while the sound could not play)
     return;
   }
 
+  // The song has played out on a road with ends (it does not repeat there): stay silent, rather than start its last instant again.
+  if (!source && features.timeline.loops === false && (arrivedAt !== null || worldTime() >= features.duration - 0.1)) return;
+
   if (!source) {
-    startAudioAt(worldTime());
+    if (audioPlan) {
+      if (audioPlan.delay > 0) return;
+      const { offset } = audioPlan;
+      audioPlan = null;
+      startAudioAt(offset);
+    } else if (playerZ >= 0) startAudioAt(worldTime()); // (before the start of the road the song has not begun)
   }
 }
 
@@ -697,7 +741,11 @@ function updateCamera(dt) {
   const forward = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
   const turn = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
   scrubbing = forward !== 0;
-  if (forward !== 0) playerZ = Math.max(2, playerZ + forward * dt * 60);
+  if (forward !== 0) {
+    playerZ = Math.max(-features.timeline.culStart, playerZ + forward * dt * 60);
+    if (features.timeline.loops === false) playerZ = Math.min(playerZ, features.timeline.length + features.timeline.culEnd);
+    if (arrivedAt !== null && playerZ < features.timeline.length + features.timeline.culEnd - 0.5) arrivedAt = null;
+  }
   lookYaw = THREE.MathUtils.clamp(lookYaw + turn * dt * LOOK_SPEED, -LOOK_LIMIT, LOOK_LIMIT);
 
   const currChunk = chunkManager.update(playerZ);
@@ -751,9 +799,100 @@ function updateCamera(dt) {
   camera.rotateX(cAngleX);
 }
 
+// Back to the start of the road, at rest.
+function restartJourney() {
+  loopCount = 0; lapSeen = 0;
+  playerZ = -features.timeline.culStart;
+  driveLevel = 0;
+  driveTo = null;
+  playerX = roadCenterX(playerZ, features, seed);
+  jumpHeight = 0;
+  jumpVelocity = 0;
+  lookYaw = 0;
+  cAngleX = 0;
+  cAngleY = 0;
+  arrivedAt = null;
+  stopAudio();
+  planAudio(); // (the song starts again as the car leaves the cul-de-sac)
+}
+
+// The playback bar, in the same box as the song's time: click anywhere along it, or drag the playhead, to move to that point of the song
+// (in the lap the car is in, when the song loops). The sound stays silent while the playhead is held and starts from the new place when it is let go.
+const seekBar = document.createElement('input');
+seekBar.type = 'range';
+seekBar.min = '0';
+seekBar.step = '0.05';
+seekBar.value = '0';
+seekBar.setAttribute('aria-label', 'Song position');
+seekBar.style.cssText = 'display:block;width:100%;margin:8px 0 0;accent-color:#c2f0d2;cursor:pointer';
+const loopLabel = document.createElement('span');
+loopLabel.className = 'stat-label';
+loopLabel.style.cssText = 'margin:6px 0 0;display:none';
+timeLabel.parentElement.append(seekBar, loopLabel);
+function seekTo(t) {
+  const timeline = features.timeline;
+  const lap = timeline.loops === false ? 0 : Math.max(0, Math.floor(playerZ / timeline.length));
+  playerZ = lap * timeline.length + timeline.zAt(THREE.MathUtils.clamp(t, 0, timeline.endTime));
+  arrivedAt = null;
+  stopAudio();
+  audioPlan = playing ? { delay: 0, offset: THREE.MathUtils.clamp(t, 0, timeline.endTime) } : null;
+}
+seekBar.addEventListener('pointerdown', () => { seeking = true; });
+seekBar.addEventListener('input', () => { seeking = true; seekTo(Number(seekBar.value)); });
+const endSeek = () => { if (seeking) { seeking = false; if (playing) seekTo(Number(seekBar.value)); } };
+seekBar.addEventListener('change', endSeek);
+window.addEventListener('pointerup', endSeek);
+
+// The "at song end" button: cycles what happens when the song ends. It changes the road itself (ends or no ends), so the world is rebuilt.
+const endModeButton = document.querySelector('#end-mode') ?? (() => {
+  const b = document.createElement('button');
+  b.id = 'end-mode';
+  b.type = 'button';
+  b.className = 'secondary';
+  viewButton.insertAdjacentElement('afterend', b);
+  return b;
+})();
+const fadeOverlay = document.createElement('div');
+fadeOverlay.style.cssText = `position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:50;transition:opacity ${FADE_TIME}s ease`;
+document.body.appendChild(fadeOverlay);
+function updateEndModeButton() {
+  endModeButton.textContent = `At song end: ${END_MODES.find(mode => mode.id === endMode).label}`;
+}
+endModeButton.addEventListener('click', () => {
+  const next = END_MODES[(END_MODES.findIndex(mode => mode.id === endMode) + 1) % END_MODES.length];
+  const timeline = features.timeline;
+  const wasLooping = endMode === 'extend', nowLooping = next.id === 'extend';
+  endMode = next.id;
+  updateEndModeButton();
+  fadeOverlay.style.opacity = '0';
+  if (source) source.loop = nowLooping;
+  // 'restart' and 'stop' differ only in what the car does at the end, so nothing is rebuilt between them. Between them and
+  // 'extend' only the end of the road differs (nothing behind the last stretch of the song does), so only the chunks there are made again.
+  if (wasLooping !== nowLooping) {
+    const beyond = timeline.length - END_REBUILD;
+    if (!nowLooping && (loopCount > 0 || playerZ > timeline.length + timeline.culEnd)) {
+      // The song has already looped (or the car is past where an end could be), so there is no way for it to end where the car is: start over.
+      timeline.loops = false;
+      chunkManager.clear();
+      restartJourney();
+      showCaption('The song is past its end, so the journey restarts.');
+    } else {
+      timeline.loops = nowLooping;
+      loopCount = 0;
+      lapSeen = Math.max(0, Math.floor(playerZ / timeline.length)); // (a car already past the song's end has not looped in this mode)
+      chunkManager.invalidateBeyond(beyond);
+      if (nowLooping && arrivedAt !== null) { arrivedAt = null; planAudio(); } // a car waiting at the end drives on
+      showCaption(nowLooping ? 'The terrain will extend past the end of the song.' : 'The road will end in a cul-de-sac.');
+    }
+  }
+});
+updateEndModeButton();
+
 playButton.addEventListener('click', () => {
   playing = !playing;
   playButton.textContent = playing ? 'Pause journey' : 'Resume journey';
+  if (playing) planAudio();                // the song resumes, timed to be in step as the car is back to full speed
+  else { stopAudio(); audioPlan = null; }  // the sound stops at once; the car slows to rest over the next DRIVE.ramp seconds
 });
 jumpButton.addEventListener('click', jump);
 function setSideView(enabled) {
@@ -771,17 +910,7 @@ window.addEventListener('keydown', event => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
   if (key === ' ' && !event.repeat) jump();
   keys.add(key);
-  if (key === 'r') {
-    playerZ = 3;
-    playerX = roadCenterX(playerZ, features, seed);
-    jumpHeight = 0;
-    jumpVelocity = 0;
-    lookYaw = 0;
-    cAngleX = 0;
-    cAngleY = 0;
-    stopAudio();
-    if (playing && soundOn && audioBuffer) startAudioAt(0);
-  }
+  if (key === 'r') restartJourney();
   if (key === 'c') {
     lookYaw = 0; // recenter the view along the road
     cAngleX = 0;
@@ -820,15 +949,43 @@ window.addEventListener('mouseup', () => {
   isDragging = false;
 })
 
+const BRAKE_DECEL = 1.2; // units/s^2: slowing faster than this lights the brake lights
+
+// The car's motion: its speed is the song's speed at its place, times the drive level (see driveLevel).
+function updateDrive(dt) {
+  const timeline = features.timeline;
+  const atEnd = timeline.loops === false && playerZ >= timeline.length; // (a road with ends: the car stops once it is past the song)
+  const target = playing && !atEnd ? 1 : 0;
+  if (target !== driveTo) { driveTo = target; driveFrom = driveLevel; driveClock = 0; }
+  driveClock += dt;
+  driveLevel = driveFrom + (driveTo - driveFrom) * ease(driveClock / DRIVE.ramp);
+  if (arrivedAt === null) playerZ += dt * roadSpeed(playerZ) * driveLevel;
+  if (timeline.loops === false) {
+    playerZ = Math.min(playerZ, timeline.length + timeline.culEnd);
+    if (arrivedAt === null && atEnd && playing && driveLevel === 0) { playerZ = timeline.length + timeline.culEnd; arrivedAt = elapsed; } // at rest in the cul-de-sac's center
+    if (arrivedAt !== null && endMode === 'restart') {
+      const waited = elapsed - arrivedAt;
+      if (waited > RESTART_HOLD) fadeOverlay.style.opacity = '1';
+      if (waited > RESTART_HOLD + FADE_TIME + 0.05) { restartJourney(); fadeOverlay.style.opacity = '0'; }
+    }
+  }
+  if (timeline.loops === false) loopCount = 0;
+  else {
+    const lap = Math.max(0, Math.floor(playerZ / timeline.length));
+    if (lap !== lapSeen) loopCount = Math.max(0, loopCount + lap - lapSeen); // rewinding back past a loop point counts it back down
+    lapSeen = lap;
+  }
+  const speed = arrivedAt === null ? roadSpeed(playerZ) * driveLevel : 0;
+  if (dt > 0) brakeAccel += ((speedNow - speed) / dt - brakeAccel) * Math.min(1, dt * 8);
+  speedNow = speed;
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing) elapsed += dt;
+  updateDrive(dt);
   if (playing) {
-    elapsed += dt;
-    // The drive runs in real time, at a speed set by the song's tempo (see Timeline.js), so the world and the sound
-    // stay together.
-    playerZ += dt * features.timeline.speedAt(worldTime());
-
     console.log('Playback state:', {
       playing,
       scrubbing,
@@ -858,11 +1015,20 @@ function animate() {
   }
 
   updateCamera(dt);
+  // Brake lights: on while the car is slowing down (by more than the song's own tempo changes would) and while it is at rest.
+  const braking = speedNow < 0.3 || brakeAccel > BRAKE_DECEL;
+  brakeShown += ((braking ? 1 : 0) - brakeShown) * Math.min(1, dt * 14);
+  tailLightMaterial.emissive.copy(BRAKE_OFF).lerp(BRAKE_ON, brakeShown);
+  tailLightMaterial.emissiveIntensity = 1 + 2.2 * brakeShown;
   updateAtmosphere(dt);
-  syncAudio();
+  syncAudio(dt);
   const time = worldTime();
   const current = sampleAudioFeatures(features, time);
   timeLabel.textContent = `${formatTime(time % features.duration)} / ${formatTime(features.duration)}`;
+  seekBar.max = String(features.duration);
+  if (!seeking) seekBar.value = String(time % features.duration);
+  loopLabel.style.display = endMode === 'extend' && loopCount > 0 ? 'block' : 'none';
+  loopLabel.textContent = `Loops ${loopCount}`;
   energyLabel.textContent = current.energy.toFixed(2);
   renderer.render(scene, camera);
 }
