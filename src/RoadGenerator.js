@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { sampleAudioFeatures } from './audioData.js';
 import { timeAtZ, loopZ } from './Timeline.js';
 import { limitSlope } from './FeatureShaper.js';
+import { bendToHorizon } from './Curvature.js';
 
 export const WORLD = {
   width: 180,
@@ -364,9 +365,9 @@ export function createRoad({ profile, startZ = profile.zs[0], endZ = profile.zs[
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({
+  const material = bendToHorizon(new THREE.MeshStandardMaterial({
     color: 0x333b40, roughness: 0.95, metalness: 0.02, side: THREE.DoubleSide,
-  });
+  }));
 
   let sharpTurns = 0;
 

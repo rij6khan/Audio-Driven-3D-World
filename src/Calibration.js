@@ -84,13 +84,9 @@ export function createCalibration(storage = globalThis.localStorage) {
     // files (the default scale until the library has enough of them); the loudness-peak rate is on a fixed scale (see
     // DEFAULTS.mountainPeaks). The most rugged files, at 1 - mountainShare or more, are mountains.
     ruggedness(spread, peaks) {
-      const values = pool().map(o => o.spread);
-      const fallback = ruggednessFromSpread(spread);
-      const bySpread = !LEARN_FROM_LIBRARY || !values.length
-        ? fallback
-        : (1 - Math.min(1, values.length / RAMP)) * fallback + Math.min(1, values.length / RAMP) * (values.filter(x => x < spread).length / values.length);
-      // Wide hills alone never make mountains (Piano Man's hills are wide, but it is a forest): only the peak rate can cross the line.
-      return Math.max(Math.min(bySpread, 1 - DEFAULTS.mountainShare - 0.01), ruggednessFromPeaks(peaks));
+      // Both measures are on fixed scales (DEFAULTS.mountainSpread, DEFAULTS.mountainPeaks), not ranked against the library: ranking let
+      // a file's hills count as mountainous just because the library held few wide-hilled files (Piano Man, a forest).
+      return Math.max(ruggednessFromSpread(spread), ruggednessFromPeaks(peaks));
     },
     nightLevel: () => DEFAULTS.nightLevel, // night is for music that is quiet in absolute terms, whatever else you have loaded
     // Remember a file (a file already remembered isn't counted twice).

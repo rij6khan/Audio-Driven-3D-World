@@ -43,6 +43,8 @@ export const BIOME_CHOICE = {
   trebleDb: [-5, -26],         // energy above 4 kHz relative to all energy (dB)
   tonality: [0.25, 0.75],      // 0 = noise-like, 1 = one clear tone stands out (the average of the per-moment values)
   sustainDry: -0.20, sustainWet: -0.03, // low-half average level minus its own 95th-percentile level: at or below sustainDry (-16 dB, a very dynamic file) is the driest, at or above sustainWet (-2 dB, a steady, heavily compressed one) the wettest
+  thinBassDb: [-12, -16],              // THIN BASS: a bass-register share (dB) that counts as none of the effect and as the full effect...
+  thinChill: 0.35,                     // ...which cools the temperature by this much at the full effect (music with no low end sounds wintry: thin, high, sparse)
   troughDb: [6, 12],                   // how far below the file's loud level (95th percentile of loudness) a moment counts as a trough, for the quiet-time share logged in chooseBiome
   shapeWeight: 0.8,                    // how much the terrain's shape counts beside temperature and moisture (0 = not at all): a file close to the border of two biomes goes to the one whose usual ground suits its hills (see `rough` below)
   peakDb: 3,                           // a peak is counted once the loudness has risen this many dB above the valley before it and dropped this far again (so swells count, not flicker)
@@ -249,6 +251,10 @@ export function findParts(samples, duration) {
 }
 
 // The long-term average spectrum of the sound, and four absolute descriptions of it.
+// Registers as musicians name them, not the audio engineer's bands: bass below C3 (130.8 Hz), middle from C3 to C5 (523.3 Hz, around middle
+// C, where tenor, alto and most instruments sit), treble from C5 up (the soprano's and flute's high register). Logged only.
+const REGISTER_HZ = [130.81, 523.25];
+
 function describeSpectrum(sound, bands) {
   const hz = [], width = [], power = new Float64Array(bands);
   for (let b = 0; b < bands; b++) {
@@ -262,12 +268,19 @@ function describeSpectrum(sound, bands) {
   const meanOct = octave.reduce((a, v) => a + v, 0) / bands, meanDb = db.reduce((a, v) => a + v, 0) / bands;
   let cov = 0, variance = 0;
   octave.forEach((o, b) => { cov += (o - meanOct) * (db[b] - meanDb); variance += (o - meanOct) ** 2; });
-  let treble = 0;
-  hz.forEach((f, b) => { if (f >= 4000) treble += energy[b]; });
+  // Pitch range (logged only): the frequency of the loudest band in each sample, which for tonal music follows the main partial.
+  const loudest = sound.map(s => { let best = 0; for (let b = 1; b < bands; b++) if (s.spectrum[b] > s.spectrum[best]) best = b; return hz[best]; }).sort((a, b) => a - b);
+  const at = f => loudest[Math.floor(f * (loudest.length - 1))];
+  let treble = 0, bass = 0, mid = 0, high = 0;
+  hz.forEach((f, b) => { if (f >= 4000) treble += energy[b]; if (f < REGISTER_HZ[0]) bass += energy[b]; else if (f < REGISTER_HZ[1]) mid += energy[b]; else high += energy[b]; });
   return {
     centroidHz: Math.pow(2, octave.reduce((a, o, b) => a + o * energy[b], 0) / total),   // where the energy balances, by octaves
     slope: cov / variance,                                                                  // dB per octave
     trebleDb: 10 * Math.log10(treble / total + 1e-12),                                      // share of energy above 4 kHz
+    bassDb: 10 * Math.log10(bass / total + 1e-12),                                         // share of energy in the bass register, below C3 (logged only)
+    midDb: 10 * Math.log10(mid / total + 1e-12),                                           // share of energy in the middle register, C3 to C5 (logged only)
+    highDb: 10 * Math.log10(high / total + 1e-12),                                         // share of energy in the treble register, C5 and above (logged only)
+    pitchHz: [at(0.1), at(0.5), at(0.9)],                                                   // 10th, 50th and 90th percentile of the loudest band
     tonality: sound.reduce((a, s) => a + (s.tonality ?? 0.5), 0) / sound.length,
   };
 }
@@ -284,23 +297,6 @@ function countPeaks(values, prominence) {
     } else if (v < low) low = v; else if (v - low >= prominence) { rising = true; high = v; }
   }
   return count;
-}
-
-// Log-only diagnostics of the beat, from the loudness series alone (independent of the `pulse` detector): the tempo (BPM) at which the
-// loudness rises line up best with themselves, and how steady that tempo is (autocorrelation there, 0 .. 1).
-function beatStats(loud, spacing) {
-  if (loud.length < 40 || !(spacing > 0)) return { tempo: 0, steady: 0 };
-  const rise = loud.map((v, i) => (i ? Math.max(0, v - loud[i - 1]) : 0));
-  const mu = rise.reduce((a, v) => a + v, 0) / rise.length, x = rise.map(v => v - mu);
-  const energy = x.reduce((a, v) => a + v * v, 0) || 1e-12;
-  let best = 0, bestLag = 0;
-  for (let lag = Math.max(1, Math.round(60 / 200 / spacing)); lag <= Math.min(x.length >> 1, Math.round(60 / 40 / spacing)); lag++) {
-    let c = 0;
-    for (let i = lag; i < x.length; i++) c += x[i] * x[i - lag];
-    c /= energy;
-    if (c > best) { best = c; bestLag = lag; }
-  }
-  return { tempo: bestLag ? 60 / (bestLag * spacing) : 0, steady: Math.max(0, Math.min(1, best)) };
 }
 
 // The biome for a file's readings. Mountains are the most rugged files (ruggedness 1 - mountainShare or more). For every other biome,
@@ -331,10 +327,13 @@ export function timeOfDay({ loudness, beatClarity, trebleDb }, level = DEFAULTS.
   return { night: score < level, score, brightness };
 }
 
+// How much a thin low end cools the temperature reading (0 .. thinChill): none at a bass share of thinBassDb[0] or more, all of it at thinBassDb[1] or less.
+export const thinChill = bassDb => BIOME_CHOICE.thinChill * clamp((bassDb - BIOME_CHOICE.thinBassDb[0]) / (BIOME_CHOICE.thinBassDb[1] - BIOME_CHOICE.thinBassDb[0]), 0, 1);
+
 // Temperature, moisture and hill range of the sound between two times, and the biome they point to.
 function chooseBiome(samples, from, to, calibration) {
   const sound = samples.filter(s => s.time >= from && s.time < to && !silent(s));
-  if (!sound.length) return { biome: 0, night: false, nightScore: 0, brightness: 0, T: 0.5, M: 0.5, warmth: 0.5, moisture: 0.5, rough: 0, ruggedness: 0, peaks: 0, activity: 0, quiet: [0, 0], dynamicDb: 0, beat: { tempo: 0, steady: 0 }, spread: 0, sustain: 0, level: -18, cuts: { temperature: DEFAULTS.temperatureCuts, moisture: DEFAULTS.moistureCuts[0] }, cues: {}, scores: [] };
+  if (!sound.length) return { biome: 0, night: false, nightScore: 0, brightness: 0, T: 0.5, M: 0.5, warmth: 0.5, moisture: 0.5, rough: 0, ruggedness: 0, peaks: 0, activity: 0, quiet: [0, 0], dynamicDb: 0, chill: 0, spread: 0, sustain: 0, level: -18, cuts: { temperature: DEFAULTS.temperatureCuts, moisture: DEFAULTS.moistureCuts[0] }, cues: {}, scores: [] };
   const bands = sound[0].spectrum.length, half = Math.floor(bands / 2);
   const level = (s, from, to) => { let sum = 0; for (let b = from; b < to; b++) sum += s.spectrum[b]; return sum / (to - from); };
   const lows = sound.map(s => level(s, 0, half));
@@ -359,9 +358,10 @@ function chooseBiome(samples, from, to, calibration) {
     score(cues.trebleDb, BIOME_CHOICE.trebleDb),
     score(cues.tonality, BIOME_CHOICE.tonality),
   ];
-  const T = scores.reduce((a, v) => a + v, 0) / scores.length;
+  const chill = thinChill(cues.bassDb);
+  const T = Math.max(0, scores.reduce((a, v) => a + v, 0) / scores.length - chill);
   const open = (value, [cold, warm]) => soft((value - cold) / (warm - cold));
-  const warmth = (open(Math.log2(cues.centroidHz), BIOME_CHOICE.centroidHz.map(Math.log2)) + open(cues.slope, BIOME_CHOICE.slopeDbPerOct)
+  const warmth = -chill + (open(Math.log2(cues.centroidHz), BIOME_CHOICE.centroidHz.map(Math.log2)) + open(cues.slope, BIOME_CHOICE.slopeDbPerOct)
     + open(cues.trebleDb, BIOME_CHOICE.trebleDb) + open(cues.tonality, BIOME_CHOICE.tonality)) / 4;
 
   const heights = sound.map(s => s.relief ?? 0).sort((a, b) => a - b);
@@ -391,11 +391,10 @@ function chooseBiome(samples, from, to, calibration) {
   const quiet = BIOME_CHOICE.troughDb.map(db => (loud.length ? loud.filter(v => v < loudLevel - db).length / loud.length : 0));
   const spacing = samples.length > 1 ? (samples[samples.length - 1].time - samples[0].time) / (samples.length - 1) : 0.25; // seconds between samples
   const dynamicDb = loudSorted.length ? loudLevel - loudSorted[Math.floor(0.05 * (loudSorted.length - 1))] : 0; // loudness range, 95th minus 5th percentile (logged only)
-  const beat = beatStats(loud, spacing);
   const peaks = loud.length > 1 ? (countPeaks(loud, BIOME_CHOICE.peakDb) * BIOME_CHOICE.peakWindow) / (loud.length * spacing) : 0;
   const ruggedness = calibration ? calibration.ruggedness(spread, peaks) : Math.max(ruggednessFromSpread(spread), ruggednessFromPeaks(peaks));
   const { biome, rough } = pickBiome({ warmth, moisture, ruggedness }, tCuts, mCuts);
-  return { biome, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, quiet, dynamicDb, beat, cues, scores };
+  return { biome, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, quiet, dynamicDb, chill, cues, scores };
 }
 
 /* ------------------------------ the biome map ------------------------------ */

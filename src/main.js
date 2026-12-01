@@ -29,7 +29,7 @@ const loadingDefaultText = loading.textContent;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xb8d5d9);
 scene.fog = new THREE.FogExp2(0xb8d5d9, 0.0027);
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1200);
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1600);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.8));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -204,7 +204,7 @@ let roadMesh;
 let scenery;
 let elapsed = 0;
 let playing = true;
-let sideView = true;
+let thirdPerson = true;              // the 3rd-person view (the car seen from outside, orbited with the same controls as the driver's head); false = driver's seat
 let jumpHeight = 0;
 let jumpVelocity = 0;
 let playerZ = -3;                 // the journey starts at rest at the center of the cul-de-sac behind the road's start (see Timeline.js)
@@ -304,9 +304,10 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
       `slope ${p.cues.slope?.toFixed(1)} dB/oct -> ${p.scores[1]?.toFixed(2)},`,
       `treble ${p.cues.trebleDb?.toFixed(1)} dB -> ${p.scores[2]?.toFixed(2)},`,
       `tonality ${p.cues.tonality?.toFixed(2)} -> ${p.scores[3]?.toFixed(2)}`,
-      `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB, quiet time ${(p.quiet ?? [0, 0]).map(v => v.toFixed(2)).join(' / ')} (below peak level by 6 / 12 dB)) | loudness range ${(p.dynamicDb ?? 0).toFixed(1)} dB | tempo ${Math.round(p.beat?.tempo ?? 0)} BPM (steadiness ${(p.beat?.steady ?? 0).toFixed(2)}) | hill range ${p.spread.toFixed(1)} | loudness peaks ${p.peaks.toFixed(2)} per 10 s`,
+      `minus thin-bass chill ${(p.chill ?? 0).toFixed(2)}`,
+      `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB, quiet time ${(p.quiet ?? [0, 0]).map(v => v.toFixed(2)).join(' / ')} (below peak level by 6 / 12 dB)) | loudness range ${(p.dynamicDb ?? 0).toFixed(1)} dB | energy by register: bass ${(p.cues?.bassDb ?? 0).toFixed(1)} / middle ${(p.cues?.midDb ?? 0).toFixed(1)} / treble ${(p.cues?.highDb ?? 0).toFixed(1)} dB (below C3 / C3-C5 / C5 and up) | loudest band ${(p.cues?.pitchHz ?? [0, 0, 0]).map(Math.round).join(' / ')} Hz (10th / 50th / 90th percentile) | hill range ${p.spread.toFixed(1)} | loudness peaks ${p.peaks.toFixed(2)} per 10 s`,
       `| biome decided by: temperature ${p.warmth.toFixed(3)} (cuts ${p.cuts.temperature.map(v => v.toFixed(3))}), moisture ${p.moisture.toFixed(3)} (cuts ${p.cuts.moisture.map(v => v.toFixed(3))}), ruggedness ${p.ruggedness.toFixed(2)} (shape ${p.rough.toFixed(2)})`,
-      `| time of day decided by: score ${p.nightScore.toFixed(1)} = loudness ${p.level.toFixed(1)} + beat ${p.activity.toFixed(2)} x ${BIOME_CHOICE.activityDb} + brightness ${p.brightness.toFixed(2)} x ${BIOME_CHOICE.brightDb} (night below ${calibration.nightLevel()})`));
+      `| time of day decided by: score ${p.nightScore.toFixed(1)} = loudness ${p.level.toFixed(1)} + beat ${p.activity.toFixed(2)} x ${BIOME_CHOICE.activityDb} + brightness ${p.brightness.toFixed(2)} x ${BIOME_CHOICE.brightDb} - stillness ${(p.stillness ?? 0).toFixed(2)} x ${BIOME_CHOICE.stillDb} (night below ${calibration.nightLevel()})`));
     playerZ = -features.timeline.culStart;
     playerX = roadCenterX(playerZ, features, seed);
     driveLevel = 0; driveTo = null;
@@ -502,7 +503,7 @@ function syncAudio(dt) {
   }
 
   // The song has played out on a road with ends (it does not repeat there): stay silent, rather than start its last instant again.
-  if (!source && features.timeline.loops === false && (arrivedAt !== null || worldTime() >= features.duration - 0.1)) return;
+  if (!source && features.timeline.loops === false && (arrivedAt !== null || worldTime() >= Math.min(features.duration, features.timeline.endTime) - 0.1)) return; // (the last sample is up to a sample interval before the file's end)
 
   if (!source) {
     if (audioPlan) {
@@ -758,16 +759,33 @@ function updateCamera(dt) {
   if (jumpHeight === 0) jumpVelocity = 0;
   vehicle.position.set(road.x, road.y + jumpHeight, road.z);
   vehicle.rotation.set(-Math.asin(THREE.MathUtils.clamp(road.ty, -1, 1)), Math.atan2(road.tx, road.tz), 0);
-  vehicle.visible = sideView;
-  if (sideView) {
+  vehicle.visible = thirdPerson;
+  const sensitivity = 0.5;
+  const maxPitch = Math.PI / 2 - 0.01;
+  cAngleY -= mdX * sensitivity * dt;
+  cAngleX -= mdY * sensitivity * dt;
+  cAngleX = Math.max(-maxPitch, Math.min(maxPitch, cAngleX));
+  mdX = 0;
+  mdY = 0;
+  if (thirdPerson) {
+    // The camera orbits the car. Reset (C) is the original side view: 34 to the side and 13 up, looking at the car. The look keys and
+    // dragging turn the view exactly as in the driver's seat (A/left looks left, dragging down looks down), only the camera swings round the car.
     if (camera.fov !== 55) {
       camera.fov = 55;
       camera.updateProjectionMatrix();
     }
-    camera.position.set(road.x - 34, road.y + 13 + jumpHeight, road.z);
-    camera.lookAt(road.x, road.y + 1.4 + jumpHeight, road.z);
-    mdX = 0;
-    mdY = 0;
+    const aim = new THREE.Vector3(road.x, road.y + 1.4 + jumpHeight, road.z);
+    const heading = Math.PI / 2 - lookYaw + cAngleY;                       // the view's direction, from the side (+x) by default
+    const pitch = THREE.MathUtils.clamp(-Math.atan2(13 - 1.4, 34) + cAngleX, -maxPitch, maxPitch);
+    const distance = Math.hypot(34, 13 - 1.4);
+    camera.position.set(
+      aim.x - Math.sin(heading) * Math.cos(pitch) * distance,
+      aim.y - Math.sin(pitch) * distance,
+      aim.z - Math.cos(heading) * Math.cos(pitch) * distance,
+    );
+    const ground = terrainInfo?.getHeight?.(camera.position.x, camera.position.z);
+    if (Number.isFinite(ground)) camera.position.y = Math.max(camera.position.y, ground + 1.2); // never below the ground
+    camera.lookAt(aim);
     return;
   }
   if (camera.fov !== 65) {
@@ -781,15 +799,6 @@ function updateCamera(dt) {
   // Heading is the road's, turned by the driver's head; the road's grade tilts the view less the further they look to the side.
   const heading = Math.atan2(road.tx, road.tz) - lookYaw;
   const pitch = Math.asin(road.ty) * Math.cos(lookYaw);
-  const sensitivity = 0.5;
-  cAngleY -= mdX * sensitivity * dt;
-  cAngleX -= mdY * sensitivity * dt;
-
-  const maxPitch = Math.PI / 2 - 0.01;
-  cAngleX = Math.max(-maxPitch, Math.min(maxPitch, cAngleX));
-
-  mdX = 0;
-  mdY = 0;
   camera.lookAt(
     road.x + Math.sin(heading) * Math.cos(pitch),
     road.y + EYE_HEIGHT + jumpHeight + Math.sin(pitch),
@@ -864,6 +873,7 @@ endModeButton.addEventListener('click', () => {
   const wasLooping = endMode === 'extend', nowLooping = next.id === 'extend';
   endMode = next.id;
   updateEndModeButton();
+  console.info(`[end-mode] ${endMode}: road ${nowLooping ? 'continues past the song' : 'ends in a cul-de-sac'} (timeline.loops was ${timeline.loops}, car at ${playerZ.toFixed(1)} of ${timeline.length.toFixed(1)})`);
   fadeOverlay.style.opacity = '0';
   if (source) source.loop = nowLooping;
   // 'restart' and 'stop' differ only in what the car does at the end, so nothing is rebuilt between them. Between them and
@@ -895,16 +905,37 @@ playButton.addEventListener('click', () => {
   else { stopAudio(); audioPlan = null; }  // the sound stops at once; the car slows to rest over the next DRIVE.ramp seconds
 });
 jumpButton.addEventListener('click', jump);
+// The legend names C by what it does in the current view: 'Recenter view' in the driver's seat, 'Reset Camera' in 3rd person.
+const legendWords = new WeakMap();
+let legendMissing = false;
+function updateCameraLegend() {
+  let found = false;
+  const walk = node => {
+    if (node.nodeType === 3) {
+      if (!legendWords.has(node) && /re-?cent(er|re)( view)?|reset camera/i.test(node.nodeValue)) legendWords.set(node, node.nodeValue);
+      const original = legendWords.get(node);
+      if (original !== undefined) {
+        found = true;
+        node.nodeValue = thirdPerson ? original.replace(/re-?cent(er|re)( view)?|reset camera/i, 'Reset Camera') : original;
+      }
+    } else node.childNodes?.forEach(walk);
+  };
+  document.querySelectorAll('.legend, #help').forEach(walk);
+  if (!found && !legendMissing) { legendMissing = true; console.warn("[legend] no 'Recenter view' text found to relabel as 'Reset Camera'"); }
+}
 function setSideView(enabled) {
-  sideView = enabled;
-  viewButton.textContent = sideView ? 'View: Side' : 'View: Driver';
+  thirdPerson = enabled;
+  viewButton.textContent = thirdPerson ? 'View: 3rd person' : 'View: Driver';
+  updateCameraLegend();
   lookYaw = 0;
   cAngleX = 0;
   cAngleY = 0;
   mdX = 0;
   mdY = 0;
 }
-viewButton.addEventListener('click', () => setSideView(!sideView));
+viewButton.addEventListener('click', () => setSideView(!thirdPerson));
+viewButton.textContent = thirdPerson ? 'View: 3rd person' : 'View: Driver';
+updateCameraLegend();
 window.addEventListener('keydown', event => {
   const key = event.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
@@ -916,7 +947,7 @@ window.addEventListener('keydown', event => {
     cAngleX = 0;
     cAngleY = 0;
   }
-  if (key === 'v') setSideView(!sideView);
+  if (key === 'v') setSideView(!thirdPerson);
 });
 window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
@@ -932,7 +963,6 @@ let mdX = 0;
 let mdY = 0;
 
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (sideView) return;
   isDragging = true;
   previousMousePosition = {x: e.clientX, y: e.clientY};
 });
@@ -962,7 +992,7 @@ function updateDrive(dt) {
   if (arrivedAt === null) playerZ += dt * roadSpeed(playerZ) * driveLevel;
   if (timeline.loops === false) {
     playerZ = Math.min(playerZ, timeline.length + timeline.culEnd);
-    if (arrivedAt === null && atEnd && playing && driveLevel === 0) { playerZ = timeline.length + timeline.culEnd; arrivedAt = elapsed; } // at rest in the cul-de-sac's center
+    if (arrivedAt === null && atEnd && playing && driveLevel === 0) { playerZ = timeline.length + timeline.culEnd; arrivedAt = elapsed; console.info(`[end-mode] ${endMode}: car stopped in the end cul-de-sac`); } // at rest in the cul-de-sac's center
     if (arrivedAt !== null && endMode === 'restart') {
       const waited = elapsed - arrivedAt;
       if (waited > RESTART_HOLD) fadeOverlay.style.opacity = '1';
@@ -1024,9 +1054,10 @@ function animate() {
   syncAudio(dt);
   const time = worldTime();
   const current = sampleAudioFeatures(features, time);
-  timeLabel.textContent = `${formatTime(time % features.duration)} / ${formatTime(features.duration)}`;
+  const shown = features.timeline.loops === false ? Math.min(time, features.duration) : time % features.duration; // (a song that ends stays at its end, not back at 0)
+  timeLabel.textContent = `${formatTime(shown)} / ${formatTime(features.duration)}`;
   seekBar.max = String(features.duration);
-  if (!seeking) seekBar.value = String(time % features.duration);
+  if (!seeking) seekBar.value = String(shown);
   loopLabel.style.display = endMode === 'extend' && loopCount > 0 ? 'block' : 'none';
   loopLabel.textContent = `Loops ${loopCount}`;
   energyLabel.textContent = current.energy.toFixed(2);

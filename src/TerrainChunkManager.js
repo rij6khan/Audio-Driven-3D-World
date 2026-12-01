@@ -6,8 +6,12 @@ import { createScenery } from './PropGenerator.js';
 import { createBiomeMap } from './BiomeGenerator.js';
 
 const CHUNK_LENGTH = 280;
-const CHUNKS_AHEAD = 2;
-const CHUNKS_BEHIND = 1;
+// Chunks are made this far ahead: 4 x 280 = 1120+ units, past where even the thinnest fog (0.0022) has hidden everything (about 1000), so no chunk's
+// far edge is ever seen appearing. (The ground beyond curves below the horizon too: see Curvature.js.)
+const CHUNKS_AHEAD = 4;
+// Behind the car it is the same distance as ahead: whichever way the camera points (a look back, the 3rd-person view, a glance to the
+// side), a chunk is only removed once it is further away than anything can be seen, so no terrain is ever seen to vanish.
+const CHUNKS_BEHIND = 4;
 
 function disposeGroup(group) {
   const geometries = new Set();
@@ -186,7 +190,7 @@ export class TerrainChunkManager {
     );
 
     // (At the start of the road this is chunk -1: the cul-de-sac and the hills behind it.)
-    const firstIndex = currentIndex - CHUNKS_BEHIND;
+    const firstIndex = Math.max(-1, currentIndex - CHUNKS_BEHIND); // (nothing is built further back than the cul-de-sac's hills)
     for (const [index, chunk] of this.chunks) {
       const next = this.chunks.get(index + 1);
 

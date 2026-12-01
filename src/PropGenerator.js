@@ -4,6 +4,7 @@ import { BIOMES } from './BiomeGenerator.js';
 import { sampleAudioFeatures } from './audioData.js';
 import { timeAtZ } from './Timeline.js';
 import { createNoise } from './noise.js';
+import { bendToHorizon } from './Curvature.js';
 
 // Placement attempts per 620 units of road (the original world length); scaled to the actual length below.
 const TREE_ATTEMPTS = 650;
@@ -24,13 +25,13 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
   const sphereGeometry = new THREE.SphereGeometry(1, 8, 6);
   const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.22, 1, 6);
   const rockGeometry = new THREE.DodecahedronGeometry(1, 0);
-  const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x594532, roughness: 1 });
+  const trunkMaterial = bendToHorizon(new THREE.MeshStandardMaterial({ color: 0x594532, roughness: 1 }));
 
   // One shared material per color, so hundreds of trees don't create hundreds of materials.
   const materials = new Map();
   const colored = (hex, extra = {}) => {
     const key = `${hex}:${extra.flatShading ? 'f' : 's'}`;
-    if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial({ color: hex, roughness: 1, ...extra }));
+    if (!materials.has(key)) materials.set(key, bendToHorizon(new THREE.MeshStandardMaterial({ color: hex, roughness: 1, ...extra })));
     return materials.get(key);
   };
 

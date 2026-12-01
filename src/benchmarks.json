@@ -9,16 +9,31 @@
         "temperature": 0.662,
         "moisture": 0.49,
         "hillRange": 18.7,
-        "loudnessPeaksPer10s": 3.68
+        "loudnessPeaksPer10s": 3.68,
+        "registerDb": {
+          "bass": -15.6,
+          "middle": -1.7,
+          "treble": -5.4
+        },
+        "quietTime": [
+          0.52,
+          0.21
+        ],
+        "loudnessRangeDb": 21.6,
+        "loudestBandHz": [
+          105,
+          199,
+          522
+        ]
       },
       "cuts": {
         "temperature": [
-          0.473,
-          0.592
+          0.458,
+          0.577
         ],
         "moisture": [
-          0.407,
-          0.627
+          0.43,
+          0.656
         ]
       },
       "note": "Savanna is acceptable (night). The user's top choice would be a polar biome (Tundra), but its temperature reads warm (0.662), so nothing in the current readings supports it."
@@ -31,9 +46,33 @@
         "temperature": 0.72,
         "moisture": 0.5,
         "hillRange": 10.1,
-        "loudnessPeaksPer10s": null
+        "loudnessPeaksPer10s": 4.23,
+        "registerDb": {
+          "bass": -10.8,
+          "middle": -1.5,
+          "treble": -6.8
+        },
+        "quietTime": [
+          0.44,
+          0.16
+        ],
+        "loudnessRangeDb": 19.0,
+        "loudestBandHz": [
+          105,
+          199,
+          275
+        ]
       },
-      "cuts": null
+      "cuts": {
+        "temperature": [
+          0.458,
+          0.577
+        ],
+        "moisture": [
+          0.426,
+          0.656
+        ]
+      }
     },
     {
       "song": "She's Always a Woman",
@@ -182,6 +221,158 @@
           0.776
         ]
       }
+    },
+    {
+      "song": "Isle of Innisfree (Bing Crosby)",
+      "status": "approved",
+      "expect": "Rainforest",
+      "readings": {
+        "temperature": 0.76,
+        "moisture": 0.74,
+        "hillRange": 8.5,
+        "loudnessPeaksPer10s": 5.37
+      },
+      "cuts": {
+        "temperature": [
+          0.458,
+          0.579
+        ],
+        "moisture": [
+          0.398,
+          0.598
+        ]
+      }
+    },
+    {
+      "song": "Nella Fantasia (Celtic Woman)",
+      "status": "approved",
+      "expect": "Mountains",
+      "readings": {
+        "temperature": 0.571,
+        "moisture": 0.526,
+        "hillRange": 27.5,
+        "loudnessPeaksPer10s": 2.8
+      },
+      "cuts": {
+        "temperature": [
+          0.45,
+          0.578
+        ],
+        "moisture": [
+          0.495,
+          0.697
+        ]
+      },
+      "note": "User is fine with Mountains (earlier recommendation was Desert)."
+    },
+    {
+      "song": "Isle of Innisfree (Celtic Woman)",
+      "status": "pending",
+      "expect": "Tundra",
+      "readings": {
+        "temperature": 0.656,
+        "moisture": 0.233,
+        "hillRange": 21.5,
+        "loudnessPeaksPer10s": 5.7,
+        "registerDb": {
+          "bass": -14.7,
+          "middle": -2.0,
+          "treble": -4.7
+        },
+        "quietTime": [
+          0.64,
+          0.28
+        ],
+        "loudnessRangeDb": 20.6,
+        "loudestBandHz": [
+          145,
+          379,
+          522
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.463,
+          0.581
+        ],
+        "moisture": [
+          0.42,
+          0.649
+        ]
+      },
+      "note": "user asked for a polar climate"
+    },
+    {
+      "song": "River of Dreams",
+      "status": "approved",
+      "expect": "Temperate forest",
+      "readings": {
+        "temperature": 0.577,
+        "moisture": 0.724,
+        "hillRange": 24.5,
+        "loudnessPeaksPer10s": 3.28,
+        "registerDb": {
+          "bass": -4.0,
+          "middle": -4.6,
+          "treble": -5.8
+        },
+        "quietTime": [
+          0.2,
+          0.1
+        ],
+        "loudnessRangeDb": 21.4,
+        "loudestBandHz": [
+          55,
+          76,
+          105
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.458,
+          0.656
+        ],
+        "moisture": [
+          0.514,
+          0.696
+        ]
+      }
+    },
+    {
+      "song": "An Innocent Man",
+      "status": "approved",
+      "expect": "Boreal bog",
+      "readings": {
+        "temperature": 0.473,
+        "moisture": 0.933,
+        "hillRange": 19.3,
+        "loudnessPeaksPer10s": 2.49,
+        "registerDb": {
+          "bass": -7.1,
+          "middle": -4.2,
+          "treble": -3.7
+        },
+        "quietTime": [
+          0.09,
+          0.04
+        ],
+        "loudnessRangeDb": 10.7,
+        "loudestBandHz": [
+          55,
+          105,
+          199
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.554,
+          0.656
+        ],
+        "moisture": [
+          0.622,
+          0.795
+        ]
+      }
     }
   ],
   "timeOfDay": [
@@ -274,6 +465,56 @@
         "loudnessDb": -19.2,
         "beatClarity": 0.32,
         "trebleDb": -10.88
+      }
+    },
+    {
+      "song": "Isle of Innisfree (Bing Crosby)",
+      "status": "approved",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -21.9,
+        "beatClarity": 0.0,
+        "trebleDb": -29.3
+      }
+    },
+    {
+      "song": "Nella Fantasia (Celtic Woman)",
+      "status": "pending",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -18.3,
+        "beatClarity": 0.0,
+        "trebleDb": -23.3
+      }
+    },
+    {
+      "song": "Isle of Innisfree (Celtic Woman)",
+      "status": "pending",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -19.8,
+        "beatClarity": 0.0,
+        "trebleDb": -23.4
+      }
+    },
+    {
+      "song": "River of Dreams",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -16.0,
+        "beatClarity": 0.0,
+        "trebleDb": -15.2
+      }
+    },
+    {
+      "song": "An Innocent Man",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -13.4,
+        "beatClarity": 0.32,
+        "trebleDb": -14.5
       }
     }
   ],

@@ -8,6 +8,7 @@ import {
 } from './BiomeGenerator.js';
 import { sampleLoopedFeatures } from './LoopedAudio.js';
 import { SHAPING } from './FeatureShaper.js';
+import { bendToHorizon } from './Curvature.js';
 
 const WATER = {
   ring: 7,               // radius (world units) of the ring of ground sampled to find a basin's rim
@@ -289,9 +290,9 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   geometry.setAttribute('color', colorAttribute);
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({
+  const material = bendToHorizon(new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 1, metalness: 0, flatShading: false,
-  });
+  }));
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.name = 'procedural-terrain';
@@ -313,9 +314,9 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     waterGeometry.setAttribute('color', new THREE.Float32BufferAttribute(waterColors, 3));
     waterGeometry.setIndex(waterIndices);
     waterGeometry.computeVertexNormals();
-    const waterMaterial = new THREE.MeshStandardMaterial({
+    const waterMaterial = bendToHorizon(new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.82,
-    });
+    }));
     water = new THREE.Mesh(waterGeometry, waterMaterial);
     water.name = 'procedural-water';
   }
@@ -387,7 +388,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   farGeometry.setAttribute('color', new THREE.Float32BufferAttribute(farColors, 3));
   farGeometry.setIndex(farIndices);
   farGeometry.computeVertexNormals();
-  const far = new THREE.Mesh(farGeometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+  const far = new THREE.Mesh(farGeometry, bendToHorizon(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })));
   far.name = 'procedural-horizon';
 
   return { mesh, far, water, getHeight, biomeAt, biomeMap, roadProfile };
