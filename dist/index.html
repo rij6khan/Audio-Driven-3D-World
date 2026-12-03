@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Audio World — Procedural Landscape</title>
+    <script type="module" crossorigin src="/assets/index-CtXx3-0J.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BhjrH9Dr.css">
+  </head>
+  <body>
+    <div id="app">
+      <button id="show-ui">Show UI</button>
+      <div id="hud">
+        <div class="eyebrow">PROCEDURAL AUDIO LANDSCAPE</div>
+        <h1>Audio World</h1>
+        <p class="subtitle">A landscape shaped by a simulated sound recording</p>
+        <div class="stats">
+          <div><span class="stat-label">AUDIO TIME</span><strong id="time">00:00 / 00:00 </strong></div>
+          <div><span class="stat-label">ENERGY</span><strong id="energy">0.00</strong></div>
+        </div>
+        <div class="controls">
+          <button id="play-pause">Pause journey</button>
+          <button id="jump-button" class="secondary" type="button">Jump</button>
+          <button id="view-toggle" class="secondary" type="button">View: Side</button>
+          <input type="file" accept="audio/*" id="audio-file">
+
+          <div class="volume-control">
+            <label for="volume-slider">Volume: </label>
+            <input
+              type="range"
+              id="volume-slider"
+              min="0"
+              max="100"
+              value="50"
+              step="1"
+            >
+            <span id="volume-value">50%</span>
+          </div>
+          <button id="toggle-ui">Hide UI</button>
+        </div>
+        <div class="legend">
+          <div><span class="dot quiet"></span> Quiet audio: low terrain</div>
+          <div><span class="dot loud"></span> Loud audio: higher terrain</div>
+          <div><span class="dot road"></span> Pitch/energy variation: road bends</div>
+        </div>
+      </div>
+      <div id="help">
+        Drive: <b>W</b> <b>S</b> or &uparrow; &downarrow; &middot;
+        Jump: <b>Space</b> &middot; View: <b>V</b> &middot;
+        Look in driver view: <b>A</b> <b>D</b> or mouse drag &middot;
+        Recenter view: <b>C</b> &middot; 
+        Restart: <b>R</b>
+    </div>
+    <div id="loading">Generating your world…</div>
+    </div>
+  </body>
+</html>

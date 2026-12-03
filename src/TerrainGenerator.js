@@ -23,6 +23,13 @@ const WATER = {
 // road stays drivable while the horizon is plainly mountainous. The audio's energy only scales the height.
 const MOUNTAIN_SHAPE = { start: 24, full: 90, height: 85, baseFreq: 0.011, octaves: 5, lacunarity: 2.2 };
 
+// Hills (a hilly biome, see `hillsOnly` in BiomeGenerator.js) are the opposite of mountains: rounded, never jagged. Smooth noise, eased so the tops and the valleys are
+// broad and flat-bottomed, with a faint second octave, rising away from the road like the mountains do. Their steepness is set by the song (BiomeGenerator.js's `hillSlope`:
+// 30 to 60 degrees): the noise's frequency is chosen so that the steepest tenth of the ground reaches that slope for the hills' height (`steepest` = that slope per unit of
+// height times frequency, measured on this noise), so steeper hills are also narrower. The height varies a little over the song (by up to `varies` of itself, over
+// `variesEvery` units), so neighbouring hills are not all alike.
+const HILL_SHAPE = { start: 24, full: 100, height: 48, octaves: 2, lacunarity: 2.1, gain: 0.15, steepest: 1.057, varies: 0.25, variesEvery: 450 };
+
 // The ground is graded to meet the road: level with the road out to `flat`, then blending back to the natural ground by `far`.
 const ROADBED = { flat: 6.5, far: 22 };
 
@@ -71,8 +78,25 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     return reach * MOUNTAIN_SHAPE.height * (0.55 + 0.45 * energy) * sum;
   }
 
+  // Height of the rounded hills at (x, z), `d` units from the road. `amount` (0..1) is the share of the full hill height, `slope` the steepness in degrees.
+  function hills(x, z, d, energy, amount, slope) {
+    const reach = smoothstep(HILL_SHAPE.start, HILL_SHAPE.full, d);
+    if (reach <= 0) return 0;
+    const height = HILL_SHAPE.height * amount * (0.55 + 0.45 * energy) * (1 + HILL_SHAPE.varies * noise(x / HILL_SHAPE.variesEvery + 71.3, z / HILL_SHAPE.variesEvery - 12.9));
+    const freq = Math.min(0.1, Math.max(0.006, Math.tan(slope * Math.PI / 180) / (HILL_SHAPE.height * amount * (0.55 + 0.45 * energy) * HILL_SHAPE.steepest)));
+    let sum = 0, amp = 1, norm = 0, f = freq;
+    for (let o = 0; o < HILL_SHAPE.octaves; o++) {
+      const n = 0.5 + 0.5 * noise(x * f + o * 23.1, z * f + o * 41.9);
+      sum += n * n * (3 - 2 * n) * amp; // eased: broad rounded tops, broad flat valleys
+      norm += amp;
+      amp *= HILL_SHAPE.gain;
+      f *= HILL_SHAPE.lacunarity;
+    }
+    return reach * height * (sum / norm);
+  }
+
   // The natural ground: the audio sets the broad hills (`relief`, from FeatureShaper); noise makes them natural; and in
-  // a mountain biome, peaks rise away from the road.
+  // a mountain biome, peaks rise away from the road (and in a hilly one, wide rounded hills).
   function naturalHeight(x, z) {
     // The audio shapes the ground along the road only; off the road its pattern is carried sideways on a slow, wandering
     // shear, so the ground slopes across the road about as much as along it (and not in straight bands across the land).
@@ -85,6 +109,10 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     if (biomeMap.hasMountains) {
       const mountainous = biomeMap.mountainAt(z);
       if (mountainous > 0) height += mountainous * peaks(x, z, Math.abs(x - roadXAt(z)), audio.energy);
+    }
+    if (biomeMap.hasHills) {
+      const hilly = biomeMap.hillyAt(z);
+      if (hilly > 0) height += hills(x, z, Math.abs(x - roadXAt(z)), audio.energy, hilly, biomeMap.hillSlopeAt(z));
     }
     if (
       !Number.isFinite(audio.relief) ||

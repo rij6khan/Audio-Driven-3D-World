@@ -24,6 +24,9 @@ export const DEFAULTS = {
   mountainSpread: 27,
   // The share of files that are mountains, the most rugged by either measure (hills tall, or the music peaking often).
   mountainShare: 0.1,
+  // Between the biome and the mountains: a mountainous file in a biome that has no mountain variant (see plainMountains) is only HILLY, still
+  // that biome with all of the song's relief, until its ruggedness passes this multiple of the mountain mark. Then it is the standard Mountains.
+  hillyFactor: 1.25,
   // Loudness peaks per 10 s (see countPeaks) at which music is rugged enough to be mountains, whatever its hill range. An absolute
   // figure, like the night level. Set between three Billy Joel songs: Movin' Out 6.60 (mountains), Only the Good Die Young 4.89
   // and She's Always a Woman 4.17 (not).
@@ -36,3 +39,6 @@ export const DEFAULTS = {
 // How rugged a file is by each measure, 0 (flat) .. 1, scaled so that the default mountain cut falls at 1 - mountainShare.
 export const ruggednessFromSpread = spread => (1 - DEFAULTS.mountainShare) * spread / DEFAULTS.mountainSpread;
 export const ruggednessFromPeaks = peaks => (1 - DEFAULTS.mountainShare) * peaks / DEFAULTS.mountainPeaks;
+
+// Whether a ruggedness reading is mountainous.
+export const isMountainous = ruggedness => ruggedness >= 1 - DEFAULTS.mountainShare;

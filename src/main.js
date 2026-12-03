@@ -255,7 +255,7 @@ function clearWorld() {
 
 // With no argument it builds the demo world from fake data; with a features object it builds from that.
 // The new world is fully built BEFORE the old one is removed, so if generation throws the old world stays.
-function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
+function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25), songName = DEMO_NAME) {
   loading.classList.remove('hidden');
   const previousLength = WORLD.length;
   let nextManager = null;
@@ -295,13 +295,13 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
     // The reading behind the biome, so it can be checked and the scales tuned (see BIOME_CHOICE in BiomeGenerator.js).
     terrainInfo = startingChunk.terrain;
     terrainInfo.biomeMap.parts.forEach(p => console.info(
-      `[biome] ${biomeLabel(p.biome, p.mountain)}${p.night ? ' (night)' : ''} (${p.from.toFixed(0)}-${p.to.toFixed(0)} s) | loudness ${p.level.toFixed(1)} dBFS, beat clarity ${p.activity.toFixed(2)} | temperature ${p.T.toFixed(2)} = average of`,
+      `[biome] ${songName}: ${biomeLabel(p.biome, p.mountain)}${p.night ? ' (night)' : ''} (${p.from.toFixed(0)}-${p.to.toFixed(0)} s) | loudness ${p.level.toFixed(1)} dBFS, beat clarity ${p.activity.toFixed(2)} | temperature ${p.T.toFixed(2)} = average of`,
       `centroid ${p.cues.centroidHz?.toFixed(0)} Hz -> ${p.scores[0]?.toFixed(2)},`,
       `slope ${p.cues.slope?.toFixed(1)} dB/oct -> ${p.scores[1]?.toFixed(2)},`,
       `treble ${p.cues.trebleDb?.toFixed(1)} dB -> ${p.scores[2]?.toFixed(2)},`,
       `tonality ${p.cues.tonality?.toFixed(2)} -> ${p.scores[3]?.toFixed(2)}`,
-      `minus thin-bass chill ${(p.chill ?? 0).toFixed(2)}`,
-      `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB, quiet time ${(p.quiet ?? [0, 0]).map(v => v.toFixed(2)).join(' / ')} (below peak level by 6 / 12 dB)) | loudness range ${(p.dynamicDb ?? 0).toFixed(1)} dB | energy by register: bass ${(p.cues?.bassDb ?? 0).toFixed(1)} / middle ${(p.cues?.midDb ?? 0).toFixed(1)} / treble ${(p.cues?.highDb ?? 0).toFixed(1)} dB (below C3 / C3-C5 / C5 and up) | loudest band ${(p.cues?.pitchHz ?? [0, 0, 0]).map(Math.round).join(' / ')} Hz (10th / 50th / 90th percentile) | hill range ${p.spread.toFixed(1)} | loudness peaks ${p.peaks.toFixed(2)} per 10 s`,
+      `minus thin-bass chill ${(p.chill ?? 0).toFixed(2)} plus steady-loudness warmth ${(p.loudBonus ?? 0).toFixed(2)} plus full-bass warmth ${(p.bassBonus ?? 0).toFixed(2)}`,
+      `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB, quiet time ${(p.quiet ?? [0, 0]).map(v => v.toFixed(2)).join(' / ')} (below peak level by 6 / 12 dB), barrenness ${(p.barren ?? 0).toFixed(2)}) | loudness range ${(p.dynamicDb ?? 0).toFixed(1)} dB | energy by register: bass ${(p.cues?.bassDb ?? 0).toFixed(1)} / middle ${(p.cues?.midDb ?? 0).toFixed(1)} / treble ${(p.cues?.highDb ?? 0).toFixed(1)} dB (below C3 / C3-C5 / C5 and up) | loudest band ${(p.cues?.pitchHz ?? [0, 0, 0]).map(Math.round).join(' / ')} Hz (10th / 50th / 90th percentile) | hill range ${p.spread.toFixed(1)} | loudness peaks ${p.peaks.toFixed(2)} per 10 s`,
       `| biome decided by: temperature ${p.warmth.toFixed(3)} (cuts ${p.cuts.temperature.map(v => v.toFixed(3))}), moisture ${p.moisture.toFixed(3)} (cuts ${p.cuts.moisture.map(v => v.toFixed(3))}), ruggedness ${p.ruggedness.toFixed(2)} (shape ${p.rough.toFixed(2)})`,
       `| time of day decided by: score ${p.nightScore.toFixed(1)} = loudness ${p.level.toFixed(1)} + beat ${p.activity.toFixed(2)} x ${BIOME_CHOICE.activityDb} + brightness ${p.brightness.toFixed(2)} x ${BIOME_CHOICE.brightDb} - stillness ${(p.stillness ?? 0).toFixed(2)} x ${BIOME_CHOICE.stillDb} (night below ${DEFAULTS.nightLevel})`));
     playerZ = -features.timeline.culStart;
@@ -548,7 +548,7 @@ async function handleAudioFile(file) {
     const { features: newFeatures, audioBuffer: newBuffer } = await analyzeAudioFile(file); // slow part: decode + spectrum
     setLoading(loadingDefaultText);
     await nextFrame();                                  // let the overlay paint before the heavy build
-    buildWorld(newFeatures);
+    buildWorld(newFeatures, file.name);
     stopAudio();                                        // the new song replaces any sound that was playing
     audioBuffer = newBuffer;                            // only after the world built, so a failure keeps the old audio
     console.log('Audio timing:', {
@@ -718,10 +718,12 @@ function updateAtmosphere(dt) {
   renderer.toneMappingExposure = 1.12 + (NIGHT.exposure - 1.12) * nightSmooth; // a little brighter at night so the road stays easy to see
   // The moon's dimming, in astronomical magnitudes: up to 3 mag in the heaviest precipitation. Fog doesn't dim it, and neither does
   // forest cover; only a tree or hill actually in the way hides it.
-  // Haze does not hide the sun: whatever the fog, a little circle of clear sky is kept behind it (see Sky.js); only rain, snow and dust dim
+  // Haze does not hide the sun: whatever the fog, a little circle of clear sky is kept behind it (see Sky.js); only rain, snow, dust and overcast dim
   // that circle. The disk itself is still dimmed by fog, through `clear`.
-  const sunClear = 1 - 0.92 * precipitation;
-  sky.update(camera, { night: nightSmooth, clear, sunClear, skyColor: scene.background, moonExtinction: 3 * precipitation });
+  // Overcast skies (a biome whose `sun` is well below 1: bog, rainforest, tundra, taiga) hide the sun behind cloud: no clear circle, and only a faint disk.
+  const overcast = THREE.MathUtils.clamp((1 - wx.sun) / 0.4, 0, 1);
+  const sunClear = (1 - 0.92 * precipitation) * (1 - overcast);
+  sky.update(camera, { night: nightSmooth, clear: clear * (1 - 0.7 * overcast), sunClear, skyColor: scene.background, moonExtinction: 3 * precipitation });
   window.skyDebug = () => ({ night: nightSmooth, precipitation, ...sky.moonState() });
 
   // The biome is large-scale, so it only changes at the handover between pieces of a compilation; the hysteresis just
