@@ -105,18 +105,19 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   const roadProfile = createRoadProfile({ features, seed, naturalHeight, startZ: Math.min(Math.max(startZ - ROAD_PADDING, -(features.timeline?.culStart ?? 0)), roadEnd - 2), endZ: Math.min(endZ + ROAD_PADDING, roadEnd) });
   const near = {};
   // The cul-de-sacs (round turnarounds at the ends of the road) are graded like a road as wide as they are, so their ground is
-  // level and round, too.
+  // round and level across the road, too.
   const caps = [];
-  if (roadProfile.zs[0] < 0) caps.push({ x: roadProfile.xs[0], z: roadProfile.zs[0], y: roadProfile.ys[0] });
+  if (roadProfile.zs[0] < 0) caps.push({ x: roadProfile.xs[0], z: roadProfile.zs[0] });
   const lastPoint = roadProfile.n - 1;
-  if (!loops && roadProfile.zs[lastPoint] >= roadEnd - 1) caps.push({ x: roadProfile.xs[lastPoint], z: roadProfile.zs[lastPoint], y: roadProfile.ys[lastPoint] });
+  if (!loops && roadProfile.zs[lastPoint] >= roadEnd - 1) caps.push({ x: roadProfile.xs[lastPoint], z: roadProfile.zs[lastPoint] });
   function baseHeight(x, z) {
     const natural = naturalHeight(x, z);
     roadProfile.nearest(x, z, near);
-    let d = near.d, y = near.y;
+    let d = near.d;
+    const y = near.y; // (the road's height at the nearest point of the road: a cul-de-sac carries on the road's own surface, see createRoad)
     for (const cap of caps) {
       const dc = Math.hypot(x - cap.x, z - cap.z) - (CUL_DE_SAC.radius - WORLD.roadWidth / 2); // (as far from a road this wide as from its edge)
-      if (dc < d) { d = dc; y = cap.y; }
+      if (dc < d) d = dc;
     }
     const grade = 1 - smoothstep(ROADBED.flat, ROADBED.far, d);
     return grade > 0 ? natural + (y - natural) * grade : natural;
@@ -203,7 +204,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     const weights = new Float32Array(BIOMES.length);
     const dominant = biomeMap.weightsAt(z, weights);
     const part = biomeMap.partAt(z);
-    return { weights, dominant, T: part.T, M: part.M, water: scratch.w, level: scratch.level, height: scratch.h };
+    return { weights, dominant, mountain: biomeMap.mountainAt(z), T: part.T, M: part.M, water: scratch.w, level: scratch.level, height: scratch.h };
   }
 
   /* ---- Pass 2: final heights, water, colors ---- */
@@ -227,7 +228,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
       console.error("biome lookup failed", {z, startZ, endZ, timelineLength: features.timeline?.length, parts: biomeMap.parts});
       throw new Error(`no biome part found for Z=${z}`);
     }
-    const rowT = part.T;
+    const rowT = part.T, rowMountain = biomeMap.mountainAt(z);
     const rowNight = biomeMap.nightAt(z); // and whether it is night there (the ground takes a cool tint)
     for (let ix = 0; ix < cols; ix++) {
       const i = iz * cols + ix;
@@ -242,7 +243,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
       for (let b = 0; b < BIOMES.length; b++) {
         const w = weights[b];
         if (w < 0.002) continue;
-        biomeGroundColor(b, h01, rowT, ground);
+        biomeGroundColor(b, h01, rowT, rowMountain, ground);
         accum[0] += w * ground[0]; accum[1] += w * ground[1]; accum[2] += w * ground[2];
       }
       if (rowNight > 0) for (let c = 0; c < 3; c++) accum[c] *= 1 + (NIGHT.tint[c] - 1) * rowNight;
@@ -337,13 +338,13 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     const first = farPositions.length / 3, width = xs.length;
     for (const z of zs) {
       biomeMap.weightsAt(z, weights);
-      const rowT = biomeMap.partAt(z).T, rowNight = biomeMap.nightAt(z);
+      const rowT = biomeMap.partAt(z).T, rowMountain = biomeMap.mountainAt(z), rowNight = biomeMap.nightAt(z);
       for (const x of xs) {
         const y = baseHeight(x, z), h01 = THREE.MathUtils.clamp((y - 1) / 45, 0, 1);
         accum[0] = accum[1] = accum[2] = 0;
         for (let b = 0; b < BIOMES.length; b++) {
           if (weights[b] < 0.002) continue;
-          biomeGroundColor(b, h01, rowT, ground);
+          biomeGroundColor(b, h01, rowT, rowMountain, ground);
           accum[0] += weights[b] * ground[0]; accum[1] += weights[b] * ground[1]; accum[2] += weights[b] * ground[2];
         }
         if (rowNight > 0) for (let c = 0; c < 3; c++) accum[c] *= 1 + (NIGHT.tint[c] - 1) * rowNight;

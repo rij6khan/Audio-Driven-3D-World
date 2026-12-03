@@ -17,7 +17,7 @@ const CELL_Z = 1.4;     // ground resolution along the road
 const MAX_ROWS = 3600;  // cap, so very long songs don't make an enormous mesh
 // The cul-de-sac behind the start of the road (and, on a road with ends, another past its end): the road runs on past the end (by
 // culStart or culEnd, see Timeline.js) and finishes in a round turnaround of this radius, with the car resting at its center. (The ground is graded level with it, out to its edge and a little beyond (see TerrainGenerator).)
-export const CUL_DE_SAC = { radius: 11, segments: 64 };
+export const CUL_DE_SAC = { radius: 11, segments: 64, rings: 4 };
 
 export function setWorldLength(length) {
   WORLD.length = length;
@@ -337,29 +337,36 @@ export function createRoad({ profile, startZ = profile.zs[0], endZ = profile.zs[
       indices.push(a, c, b, b, c, d);
     }
   }
-  // The turnaround: a disc centered on the road's first point, when this piece of road is the one that starts it.
-  if (first === 0 && profile.zs[0] < 0) {
+  // The turnarounds (a disc centered on the road's first point, when this piece of road is the one that starts it, and on its last point, when it
+  // is the one that ends it). A disc carries on the road's own surface: each point takes the height the road has at the nearest point of the
+  // road (the rule the ground is graded by, too), so the road runs into it flush, whatever its grade. It is made of rings, so it follows
+  // the road's vertical curve rather than cutting across it.
+  const nearestRoad = {};
+  const addDisc = (cx, cz) => {
+    const heightAt = (x, z) => profile.nearest(x, z, nearestRoad).y + ROAD_LIFT;
+    const { radius, segments, rings } = CUL_DE_SAC;
     const centre = positions.length / 3;
-    positions.push(xs[0], ys[0] + ROAD_LIFT, zs[0]);
+    positions.push(cx, heightAt(cx, cz), cz);
     uvs.push(0.5, 0);
-    for (let k = 0; k < CUL_DE_SAC.segments; k++) {
-      const a = (k / CUL_DE_SAC.segments) * Math.PI * 2;
-      positions.push(xs[0] + Math.cos(a) * CUL_DE_SAC.radius, ys[0] + ROAD_LIFT, zs[0] + Math.sin(a) * CUL_DE_SAC.radius);
-      uvs.push(0.5, 0);
-      indices.push(centre, centre + 1 + k, centre + 1 + ((k + 1) % CUL_DE_SAC.segments));
+    for (let ring = 1; ring <= rings; ring++) {
+      for (let k = 0; k < segments; k++) {
+        const a = (k / segments) * Math.PI * 2, reach = radius * ring / rings;
+        const x = cx + Math.cos(a) * reach, z = cz + Math.sin(a) * reach;
+        positions.push(x, heightAt(x, z), z);
+        uvs.push(0.5, 0);
+      }
     }
-  }
-  if (endCap && last === profile.n - 1) {
-    const e = n - 1, centre = positions.length / 3;
-    positions.push(xs[e], ys[e] + ROAD_LIFT, zs[e]);
-    uvs.push(0.5, 0);
-    for (let k = 0; k < CUL_DE_SAC.segments; k++) {
-      const a = (k / CUL_DE_SAC.segments) * Math.PI * 2;
-      positions.push(xs[e] + Math.cos(a) * CUL_DE_SAC.radius, ys[e] + ROAD_LIFT, zs[e] + Math.sin(a) * CUL_DE_SAC.radius);
-      uvs.push(0.5, 0);
-      indices.push(centre, centre + 1 + k, centre + 1 + ((k + 1) % CUL_DE_SAC.segments));
+    const at = (ring, k) => centre + 1 + (ring - 1) * segments + (k % segments);
+    for (let k = 0; k < segments; k++) {
+      indices.push(centre, at(1, k), at(1, k + 1));
+      for (let ring = 1; ring < rings; ring++) {
+        const a = at(ring, k), b = at(ring, k + 1), c = at(ring + 1, k), d = at(ring + 1, k + 1);
+        indices.push(a, c, d, a, d, b);
+      }
     }
-  }
+  };
+  if (first === 0 && profile.zs[0] < 0) addDisc(xs[0], zs[0]);
+  if (endCap && last === profile.n - 1) addDisc(xs[n - 1], zs[n - 1]);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));

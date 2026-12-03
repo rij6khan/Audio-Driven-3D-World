@@ -3,9 +3,9 @@ import { makeFakeAudioFeatures, sampleAudioFeatures, analyzeAudioFile, isSilentA
 import { createTerrain } from './TerrainGenerator.js';
 import { createRoad, roadCenterX, setWorldLength, WORLD } from './RoadGenerator.js';
 import { createScenery } from './PropGenerator.js';
-import { BIOMES, BIOME_CHOICE, MOUNTAIN, NIGHT, createBiomeMap, blendBiomeColor, blendBiomeWeather, biomeCss } from './BiomeGenerator.js';
+import { BIOMES, BIOME_CHOICE, MOUNTAIN, NIGHT, biomeLabel, blendBiomeColor, blendBiomeWeather, biomeCss } from './BiomeGenerator.js';
+import { DEFAULTS } from './Calibration.js';
 import { createSky, skyDirection, SKY } from './Sky.js';
-import { createCalibration } from './Calibration.js';
 import { createWeather } from './Weather.js';
 import { prepareFeatures } from './FeatureShaper.js';
 import { TerrainChunkManager } from './TerrainChunkManager.js'; 
@@ -153,11 +153,6 @@ const moonDirection = skyDirection(SKY.moon.azimuth, SKY.moon.elevation);
 
 const weather = createWeather(scene);
 
-// The memory of files analyzed so far, which spreads the biomes evenly over your own music (see Calibration.js).
-// To start fresh, run  resetBiomeCalibration()  in the browser console.
-const calibration = createCalibration();
-window.resetBiomeCalibration = () => { calibration.reset(); console.info('[calibration] forgotten; the next files use the defaults again'); };
-
 // The biome label, upper right.
 const badge = document.createElement('div');
 badge.id = 'biome-badge';
@@ -267,7 +262,7 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
   try {
     const worldFeatures = prepareFeatures(newFeatures, { loops: endMode === 'extend' }); // adds the timeline; shapes real audio's terrain
     setWorldLength(worldFeatures.timeline.length);           // the road is as long as the song takes to drive
-    nextManager = new TerrainChunkManager({ features: worldFeatures, seed, calibration });
+    nextManager = new TerrainChunkManager({ features: worldFeatures, seed });
     const startingChunk = nextManager.update(0);
 
     if(!startingChunk) {
@@ -300,7 +295,7 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
     // The reading behind the biome, so it can be checked and the scales tuned (see BIOME_CHOICE in BiomeGenerator.js).
     terrainInfo = startingChunk.terrain;
     terrainInfo.biomeMap.parts.forEach(p => console.info(
-      `[biome] ${BIOMES[p.biome].name}${p.night ? ' (night)' : ''} (${p.from.toFixed(0)}-${p.to.toFixed(0)} s) | loudness ${p.level.toFixed(1)} dBFS, beat clarity ${p.activity.toFixed(2)} | temperature ${p.T.toFixed(2)} = average of`,
+      `[biome] ${biomeLabel(p.biome, p.mountain)}${p.night ? ' (night)' : ''} (${p.from.toFixed(0)}-${p.to.toFixed(0)} s) | loudness ${p.level.toFixed(1)} dBFS, beat clarity ${p.activity.toFixed(2)} | temperature ${p.T.toFixed(2)} = average of`,
       `centroid ${p.cues.centroidHz?.toFixed(0)} Hz -> ${p.scores[0]?.toFixed(2)},`,
       `slope ${p.cues.slope?.toFixed(1)} dB/oct -> ${p.scores[1]?.toFixed(2)},`,
       `treble ${p.cues.trebleDb?.toFixed(1)} dB -> ${p.scores[2]?.toFixed(2)},`,
@@ -308,7 +303,7 @@ function buildWorld(newFeatures = makeFakeAudioFeatures(seed, 48, 0.25)) {
       `minus thin-bass chill ${(p.chill ?? 0).toFixed(2)}`,
       `| moisture ${p.M.toFixed(2)} (sustain ${(p.sustain * 80).toFixed(1)} dB, quiet time ${(p.quiet ?? [0, 0]).map(v => v.toFixed(2)).join(' / ')} (below peak level by 6 / 12 dB)) | loudness range ${(p.dynamicDb ?? 0).toFixed(1)} dB | energy by register: bass ${(p.cues?.bassDb ?? 0).toFixed(1)} / middle ${(p.cues?.midDb ?? 0).toFixed(1)} / treble ${(p.cues?.highDb ?? 0).toFixed(1)} dB (below C3 / C3-C5 / C5 and up) | loudest band ${(p.cues?.pitchHz ?? [0, 0, 0]).map(Math.round).join(' / ')} Hz (10th / 50th / 90th percentile) | hill range ${p.spread.toFixed(1)} | loudness peaks ${p.peaks.toFixed(2)} per 10 s`,
       `| biome decided by: temperature ${p.warmth.toFixed(3)} (cuts ${p.cuts.temperature.map(v => v.toFixed(3))}), moisture ${p.moisture.toFixed(3)} (cuts ${p.cuts.moisture.map(v => v.toFixed(3))}), ruggedness ${p.ruggedness.toFixed(2)} (shape ${p.rough.toFixed(2)})`,
-      `| time of day decided by: score ${p.nightScore.toFixed(1)} = loudness ${p.level.toFixed(1)} + beat ${p.activity.toFixed(2)} x ${BIOME_CHOICE.activityDb} + brightness ${p.brightness.toFixed(2)} x ${BIOME_CHOICE.brightDb} - stillness ${(p.stillness ?? 0).toFixed(2)} x ${BIOME_CHOICE.stillDb} (night below ${calibration.nightLevel()})`));
+      `| time of day decided by: score ${p.nightScore.toFixed(1)} = loudness ${p.level.toFixed(1)} + beat ${p.activity.toFixed(2)} x ${BIOME_CHOICE.activityDb} + brightness ${p.brightness.toFixed(2)} x ${BIOME_CHOICE.brightDb} - stillness ${(p.stillness ?? 0).toFixed(2)} x ${BIOME_CHOICE.stillDb} (night below ${DEFAULTS.nightLevel})`));
     playerZ = -features.timeline.culStart;
     playerX = roadCenterX(playerZ, features, seed);
     driveLevel = 0; driveTo = null;
@@ -546,33 +541,6 @@ function setLoading(text) {
 }
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-// What the library remembers about one piece of music (see Calibration.js).
-const observation = (p, name) => ({ name, t: p.warmth, warmth: p.warmth, score: p.nightScore, m: p.moisture, spread: p.spread, peaks: p.peaks, level: p.level, activity: p.activity, mountain: p.biome === MOUNTAIN });
-
-// Select several files at once to MEASURE them without building a world: their readings go into the library, and a table plus
-// suggested cutoffs are printed to the console (run  reportBiomeLibrary()  to print them again at any time).
-async function measureLibrary(files) {
-  const keepLength = WORLD.length;
-  try {
-    for (let i = 0; i < files.length; i++) {
-      setLoading(`Measuring ${i + 1} of ${files.length}: ${files[i].name}`);
-      await nextFrame();
-      try {
-        const { features } = await analyzeAudioFile(files[i]);
-        const shaped = prepareFeatures(features);
-        setWorldLength(shaped.timeline.length);
-        createBiomeMap({ features: shaped, seed: 1, calibration: null }).parts.forEach(p => calibration.record(observation(p, files[i].name)));
-      } catch (err) { console.warn(`[calibration] skipped ${files[i].name}: ${err.message}`); }
-    }
-  } finally {
-    setWorldLength(keepLength);
-    loading.classList.add('hidden');
-    loading.textContent = loadingDefaultText;
-  }
-  calibration.report(BIOME_CHOICE.activityDb);
-}
-window.reportBiomeLibrary = () => calibration.report(BIOME_CHOICE.activityDb);
-
 async function handleAudioFile(file) {
   if (!file) return;
   setLoading('Analyzing audio…');
@@ -580,11 +548,7 @@ async function handleAudioFile(file) {
     const { features: newFeatures, audioBuffer: newBuffer } = await analyzeAudioFile(file); // slow part: decode + spectrum
     setLoading(loadingDefaultText);
     await nextFrame();                                  // let the overlay paint before the heavy build
-    calibration.leaveOut(file.name); // (a file loaded again must not help to set its own cut points)
-    try { buildWorld(newFeatures); } finally { calibration.leaveOut(null); }
-    // Remember this file, so later files are placed among it (it did not influence its own biome).
-    terrainInfo.biomeMap.parts.forEach(p => calibration.record(observation(p, file.name)));
-    console.info(`[calibration] ${calibration.count()} file(s) remembered`);
+    buildWorld(newFeatures);
     stopAudio();                                        // the new song replaces any sound that was playing
     audioBuffer = newBuffer;                            // only after the world built, so a failure keeps the old audio
     console.log('Audio timing:', {
@@ -596,6 +560,7 @@ async function handleAudioFile(file) {
     });
     updateSoundButton();                                // unlocks the toggle (it stays Off until the user turns it on)
     setAudioName(file.name);
+    rememberSongs([file]);                              // (it goes to the top of the recent songs)
   } catch (err) {
     console.error(err);                                 // the old world stays on screen
     setLoading(`Couldn't use that file: ${err.message}`);
@@ -606,68 +571,90 @@ async function handleAudioFile(file) {
   }
 }
 
+/* ------------------------------ recent songs ------------------------------ */
+
+// The last RECENT_LIMIT songs that were loaded, newest first, so one can be picked from the list instead of being found on disk again.
+// They are kept in the browser's IndexedDB, so they also survive reloading the page (if that is unavailable the list lasts until the page closes).
+const RECENT_LIMIT = 10;
+let recentSongs = []; // { id, name, file, added }
+const recentDB = new Promise((resolve, reject) => {
+  const request = indexedDB.open('audio-world', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('recent', { keyPath: 'id' });
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+}).catch(() => null);
+const recentStore = async mode => (await recentDB)?.transaction('recent', mode).objectStore('recent');
+const asPromise = request => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+
+const recentSelect = document.createElement('select');
+recentSelect.id = 'recent-songs';
+recentSelect.setAttribute('aria-label', 'Recent songs');
+recentSelect.hidden = true;
+(audioDropBox ?? document.body).insertAdjacentElement(audioDropBox ? 'afterend' : 'beforeend', recentSelect);
+function showRecentSongs() {
+  recentSelect.replaceChildren(new Option(`Recent songs (${recentSongs.length})`, ''), ...recentSongs.map(song => new Option(song.name, song.id)));
+  recentSelect.hidden = recentSongs.length === 0;
+}
+recentSelect.addEventListener('change', () => {
+  const song = recentSongs.find(s => s.id === recentSelect.value);
+  recentSelect.value = ''; // (the chosen song's name is shown as the audio file)
+  if (song) handleAudioFile(song.file);
+});
+
+let lastAdded = 0;
+async function rememberSongs(files) {
+  files.forEach(file => {
+    lastAdded = Math.max(Date.now(), lastAdded + 1); // (each is newer than the one before it, so the order survives a reload)
+    const song = { id: `${file.name}|${file.size}|${file.lastModified}`, name: file.name, file, added: lastAdded };
+    recentSongs = [song, ...recentSongs.filter(s => s.id !== song.id)];
+  });
+  const dropped = recentSongs.splice(RECENT_LIMIT);
+  showRecentSongs();
+  try {
+    const store = await recentStore('readwrite');
+    if (store) { recentSongs.forEach(song => store.put(song)); dropped.forEach(song => store.delete(song.id)); }
+  } catch (err) { console.warn(`[recent songs] not saved: ${err.message}`); }
+}
+(async () => {
+  try {
+    const store = await recentStore('readonly');
+    if (store) recentSongs = (await asPromise(store.getAll())).sort((a, b) => b.added - a.added);
+  } catch (err) { console.warn(`[recent songs] could not be read: ${err.message}`); }
+  showRecentSongs();
+})();
+
+/* ------------------------------ choosing files ------------------------------ */
+
+// Several files chosen or dropped at once all go on the recent songs list, and the first one is played.
+async function handleFiles(files) {
+  if (files.length > 1) await rememberSongs(files.slice(1).reverse());
+  await handleAudioFile(files[0]);
+}
+
 if (audioDropBox) {
   const fileInput = audioDropBox.matches?.('input') ? audioDropBox : audioDropBox.querySelector?.('input');
-  if (fileInput) fileInput.multiple = true; // several files at once are measured, not played
+  if (fileInput) fileInput.multiple = true;
   // 'change' bubbles, so this works whether #audio-file is the file input itself or a wrapper around it.
   audioDropBox.addEventListener('change', event => {
     const input = event.target;
     const files = [...(input.files ?? [])];
-    (files.length > 1 ? measureLibrary(files) : handleAudioFile(files[0])).finally(() => { input.value = ''; }); // lets the same file be picked again
+    if (files.length) handleFiles(files).finally(() => { input.value = ''; }); // (lets the same file be picked again)
   });
 } else {
   console.warn('No element with id "new-audio" found: audio upload is disabled.');
 }
 
-/* ------------------- drop files or a folder to measure a library ------------------- */
-
-// Drop audio files, or a folder, anywhere on the page. One file is played, as if chosen with the file input; several files, or a
-// folder (such as iTunes' Music folder, with one folder per artist), are MEASURED: about one random track per artist folder, up
-// to MEASURE_LIMIT of them, then the table and suggested cutoffs are printed to the console.
+// Audio files can also be dropped anywhere on the page.
 const AUDIO_FILE = /\.(mp3|m4a|aac|wav|flac|aif|aiff|ogg|opus)$/i;
-const SKIPPED_FOLDERS = /^(audiobooks|podcasts|books|voice memos)$/i; // spoken word would bend the cutoffs
-const MEASURE_LIMIT = 60;
-
-const listEntries = reader => new Promise((resolve, reject) => {
-  const all = [];
-  const next = () => reader.readEntries(batch => { if (!batch.length) return resolve(all); all.push(...batch); next(); }, reject);
-  next();
-});
-const audioIn = async entry => { // every audio file at or below this entry
-  if (entry.isFile) return AUDIO_FILE.test(entry.name) ? [entry] : [];
-  if (SKIPPED_FOLDERS.test(entry.name)) return [];
-  const found = [];
-  for (const child of await listEntries(entry.createReader())) found.push(...await audioIn(child));
-  return found;
-};
-const fileOf = entry => new Promise((resolve, reject) => entry.file(resolve, reject));
-
-async function filesFromDrop(entries) {
-  const groups = []; // one per artist folder, or per loose file
-  for (const entry of entries) {
-    if (entry.isFile) { groups.push(await audioIn(entry)); continue; }
-    const children = await listEntries(entry.createReader());
-    if (children.some(c => c.isDirectory)) for (const child of children) groups.push(await audioIn(child)); // a folder of artist folders
-    else groups.push(...(await audioIn(entry)).map(f => [f]));                                              // a folder of loose songs
-  }
-  const chosen = groups.filter(g => g.length).sort(() => Math.random() - 0.5).slice(0, MEASURE_LIMIT).map(g => g[Math.floor(Math.random() * g.length)]);
-  return Promise.all(chosen.map(fileOf));
-}
-
 window.addEventListener('dragover', event => event.preventDefault()); // required for the page to accept a drop
-window.addEventListener('drop', async event => {
+window.addEventListener('drop', event => {
   event.preventDefault();
-  const entries = [...(event.dataTransfer?.items ?? [])].map(item => item.webkitGetAsEntry?.()).filter(Boolean); // read before any await
-  const loose = [...(event.dataTransfer?.files ?? [])];
-  try {
-    const files = entries.length ? await filesFromDrop(entries) : loose.filter(f => AUDIO_FILE.test(f.name));
-    if (files.length > 1) await measureLibrary(files);
-    else if (files.length === 1) await handleAudioFile(files[0]);
-    else {
-      setLoading('No audio files found in what was dropped');
-      setTimeout(() => { loading.textContent = loadingDefaultText; loading.classList.add('hidden'); }, 3000);
-    }
-  } catch (err) { console.error(err); }
+  const files = [...(event.dataTransfer?.files ?? [])].filter(f => AUDIO_FILE.test(f.name));
+  if (files.length) handleFiles(files);
+  else {
+    setLoading('No audio files found in what was dropped');
+    setTimeout(() => { loading.textContent = loadingDefaultText; loading.classList.add('hidden'); }, 3000);
+  }
 });
 
 /* ---------------------------- atmosphere & camera ---------------------------- */
@@ -690,7 +677,7 @@ function updateAtmosphere(dt) {
   scene.background.lerp(backgroundTarget, k);
 
   const wx = blendBiomeWeather(info.weights, weatherNow);
-  wx.snow += info.weights[MOUNTAIN] * Math.max(0, 0.5 - info.T) * 1.6; // mountains snow only when the music is cold (none at or above 0.5)
+  wx.snow += info.weights[MOUNTAIN] * Math.max(0, 0.5 - info.T) * 1.6; // the standard mountains snow only when the music is cold (none at or above 0.5)
   scene.fog.density += (BASE_FOG * wx.fog - scene.fog.density) * k;
   weather.update(dt, camera, wx);
 
@@ -740,7 +727,7 @@ function updateAtmosphere(dt) {
   // The biome is large-scale, so it only changes at the handover between pieces of a compilation; the hysteresis just
   // keeps the label steady through that handover.
   if (shownBiome < 0 || (info.dominant !== shownBiome && info.weights[info.dominant] > info.weights[shownBiome] + 0.08)) shownBiome = info.dominant;
-  setBadge('Biome:', BIOMES[shownBiome].name + (nightSmooth > 0.5 ? ' \u00b7 Night' : ''), biomeCss(shownBiome));
+  setBadge('Biome:', biomeLabel(shownBiome, info.mountain > 0.5) + (nightSmooth > 0.5 ? ' \u00b7 Night' : ''), biomeCss(shownBiome));
 }
 
 

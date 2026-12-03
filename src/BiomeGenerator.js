@@ -15,7 +15,8 @@ import { DEFAULTS, ruggednessFromSpread, ruggednessFromPeaks } from './Calibrati
  *   MOISTURE    is how SUSTAINED the low half is: its average level against its own typical peaks. Steady, flowing
  *                sound is wet; punchy, sparse sound is dry.
  *   Each is measured so that it does not depend on the other, or on how loud the file's single loudest moment was.
- *   MOUNTAINS   are chosen instead when the file's dynamics make the hills span a large range of heights.
+ *   MOUNTAINS   are not a biome of their own but a variant of every biome: when the file's dynamics make the hills span a large range of
+ *                heights the land is mountainous, and keeps the climate (the biome) that its temperature and moisture point to.
  *
  * Inside the biome, WATER still appears locally: pools and streams where the low half's steadiness spikes far above its
  * surroundings (an oasis in a desert, a lake in a forest).
@@ -80,7 +81,7 @@ export const NIGHT = {
 
 /* ----------------------------- biome table ------------------------------ */
 // Anchors: T = temperature (0 cold .. 1 hot), M = moisture (0 dry .. 1 wet).
-// The last entry (mountains) is not on the grid: it takes over wherever the terrain is rugged.
+// Mountains are not on the grid: any biome can be mountainous (a variant of it), see pickBiome.
 // Colors are sRGB hex. Tree shapes: 'cone' | 'round' | 'umbrella' | 'cactus' | 'shrub' | 'reed'.
 // Sunny biomes (steppe, temperate forest, desert) have no falling or suspended particles at all. Forest cover is not a
 // setting here: the trees themselves hide the sky from view and cast the shade.
@@ -91,7 +92,7 @@ export const NIGHT = {
 // hidden (`dense`; see PropGenerator), with little light getting through (`sun`, `ambient`) and constant heavy rain.
 // `rough` is the biome's usual terrain, 0 (as flat as a plain) .. 1 (rugged): savanna and marsh are flat, steppe, tundra and desert
 // rolling, forests hillier. It does two things: a file's hills (see chooseBiome) count towards the biome it gets, and the ground
-// keeps only `reliefKept(rough)` of the song's hills, so flat biomes are flat. Mountains are not on the grid and always keep all of it.
+// keeps only `reliefKept(rough)` of the song's hills, so flat biomes are flat. Mountainous land always keeps all of it.
 // Each biome is modeled on real references: tundra is treeless plain of mosses, lichens and sedges; taiga is dense dark
 // conifers with pointed crowns; desert is sand and sandstone with sparse cacti; savanna is tufted grass with scattered
 // umbrella-shaped acacias; rainforest is a dense layered canopy under heavy rain; bogs are peat moss and sparse spruce
@@ -105,23 +106,24 @@ const TREE_TOP = { cone: 1.345, round: 1.45, umbrella: 1.13 };
 const treeSize = shape => TREE_HEIGHT.map(h => +(h * CAR_HEIGHT / TREE_TOP[shape]).toFixed(2));
 
 export const BIOMES = [
-  { id: 'tundra', name: 'Tundra', T: 0.15, M: 0.15, rough: 0.3,
+  { id: 'tundra', name: 'Tundra', T: 0.15, M: 0.15, rough: 0.3, plainMountains: true,
     ground: [0xdce6ec, 0x9ea4a6], water: 0xa9c7d6, fog: 0xe0e9ef, rock: 0x6f7679, rockDensity: 0.45,
     tree: { shape: 'shrub', colors: [0x8a8f86, 0x9a9486], density: 0.04, size: [0.7, 1.3] },
     weather: { snow: 0.9, rain: 0, dust: 0, fog: 1.4, sun: 0.75 } },
-  { id: 'steppe', name: 'Steppe', T: 0.5, M: 0.15, rough: 0.45,
-    ground: [0xb4b062, 0xc9b87a], water: 0x6fa3b2, fog: 0xd9dcc0, rock: 0x908a74, rockDensity: 0.5,
+  { id: 'steppe', name: 'Steppe', T: 0.5, M: 0.15, rough: 0.45, mountainAs: 'desert',
+    ground: [0xa7a458, 0xb7a964], water: 0x6fa3b2, fog: 0xd9dcc0, rock: 0x908a74, rockDensity: 0.5,
+    grass: { colors: [0xc2b26a, 0xb09f58, 0xd0c07a, 0x9c9a52], density: 0.8, size: [0.45, 0.9] }, // (short dry grass across the ground, with shrubs among it)
     tree: { shape: 'shrub', colors: [0x9aa04e, 0xb0a85a], density: 0.22, size: [0.9, 1.9] },
     weather: { snow: 0, rain: 0, dust: 0, fog: 0.9, sun: 1.1 } },
   { id: 'desert', name: 'Desert', T: 0.85, M: 0.15, rough: 0.35,
     ground: [0xe0bd70, 0xb8693e], water: 0x35b3a8, fog: 0xf2dcae, rock: 0xb87850, rockDensity: 0.9,
     tree: { shape: 'cactus', colors: [0x5d8f4e, 0x6b9a58], density: 0.12, size: [1.8, 3.6] },
     weather: { snow: 0, rain: 0, dust: 0, fog: 0.8, sun: 1.3 } },
-  { id: 'taiga', name: 'Taiga', T: 0.15, M: 0.5, rough: 0.5,
+  { id: 'taiga', name: 'Taiga', T: 0.15, M: 0.5, rough: 0.5, plainMountains: true,
     ground: [0xe8eff2, 0xf4f8fa], water: 0x9bbccb, fog: 0xd2dde2, rock: 0x7a8187, rockDensity: 0.3,
     tree: { shape: 'cone', colors: [0xcfddda, 0xe9f0ef, 0x2c4d40, 0xbdd0cb], density: 0.9, size: treeSize('cone') },
     weather: { snow: 0.8, rain: 0, dust: 0, fog: 1.3, sun: 0.8 } },
-  { id: 'forest', name: 'Temperate forest', T: 0.5, M: 0.5, rough: 0.55,
+  { id: 'forest', name: 'Temperate forest', T: 0.5, M: 0.5, rough: 0.55, rockPeaks: true,
     ground: [0x3f7d3f, 0x6e8c4b], water: 0x4f8fa8, fog: 0xbcd7d9, rock: 0x777d76, rockDensity: 0.4,
     tree: { shape: 'round', colors: [0x3c7a3c, 0x4f8f3a, 0x6aa03f, 0xc08a2e], density: 0.75, thick: 4, size: treeSize('round') }, // (`thick`: dense woodland, about 4 times the trees, still well short of the rainforest),
     weather: { snow: 0, rain: 0, dust: 0, fog: 1.0, sun: 1.0 } },
@@ -129,11 +131,11 @@ export const BIOMES = [
     ground: [0xc9a94a, 0xa88b4a], water: 0x6da08c, fog: 0xeadcb4, rock: 0x9a8160, rockDensity: 0.5,
     tree: { shape: 'umbrella', colors: [0x7f8f34, 0x95a23c], density: 0.14, size: treeSize('umbrella') },
     weather: { snow: 0, rain: 0, dust: 0.35, fog: 0.8, sun: 1.2 } },
-  { id: 'boreal-bog', name: 'Boreal bog', T: 0.15, M: 0.85, rough: 0.15,
+  { id: 'boreal-bog', name: 'Boreal bog', T: 0.15, M: 0.85, rough: 0.15, plainMountains: true,
     ground: [0x5e6e4a, 0x806a4f], water: 0x2f4a50, fog: 0xb4c2c6, rock: 0x6f777a, rockDensity: 0.25,
     tree: { shape: 'cone', colors: [0x2b4a3d, 0x34574a], density: 0.3, size: treeSize('cone') },
     weather: { snow: 0.25, rain: 0.35, dust: 0, fog: 1.9, sun: 0.6 } },
-  { id: 'marsh', name: 'Marsh', T: 0.5, M: 0.85, rough: 0.1,
+  { id: 'marsh', name: 'Marsh', T: 0.5, M: 0.85, rough: 0.1, plainMountains: true,
     ground: [0x5f7a45, 0x7e8a50], water: 0x4d7048, fog: 0xb6c8b4, rock: 0x6f7468, rockDensity: 0.1,
     tree: { shape: 'reed', colors: [0xb8a864, 0x7e9a4a, 0x6a7f3c], density: 0.6, size: [1.6, 3.0] },
     weather: { snow: 0, rain: 0.3, dust: 0, fog: 1.7, sun: 0.8 } },
@@ -141,19 +143,30 @@ export const BIOMES = [
     ground: [0x123f1f, 0x1f5a2b], water: 0x24574a, fog: 0x5c8a6c, rock: 0x4a5a48, rockDensity: 0.15,
     tree: { shape: 'round', colors: [0x145a28, 0x1c6e32, 0x104a22, 0x23803a], density: 1.0, size: [34, 64], dense: true },
     weather: { snow: 0, rain: 1.0, dust: 0, fog: 1.9, sun: 0.6 } },
-  { id: 'mountains', name: 'Mountains', T: null, M: null, rough: 1,
+  { id: 'mountains', name: 'Mountains', T: null, M: null, rough: 1, peakSnow: 1,
     ground: [0x7d817a, 0x8d8178], water: 0x6fa0b8, fog: 0xc4d0d8, rock: 0x80868a, rockDensity: 1.0,
-    tree: { shape: 'cone', colors: [0x264a3a, 0x30584a], density: 0.15, size: treeSize('cone'), maxHeight: 35 }, // (no trees above the tree line)
+    tree: { shape: 'cone', colors: [0x264a3a, 0x30584a], density: 0.15, size: treeSize('cone') }, // (no trees above the tree line)
     weather: { snow: 0, rain: 0, dust: 0, fog: 0.9, sun: 1.0 } },
 ];
 export const MOUNTAIN = BIOMES.length - 1;
+// Mountainous land (see pickBiome): its peaks are bare rock above the tree line, and capped with snow in proportion to the climate's precipitation
+// (its snow and rain, or `peakSnow`), so a desert's or a temperate forest's stay bare while a rainforest's are white. Cold climates snow lower down.
+// A mountain variant has to be something that exists. Montane forest, montane savanna and sky islands in the desert all
+// do, as do tropical mountains (lowland rainforest, then stunted cloud forest, then bare alpine ground, then snow). Four biomes have none and get the
+// standard Mountains instead: the tundra (alpine tundra, the treeless ground above the tree line of any mountain, IS tundra, and it merges with the polar
+// tundra at high latitude), the taiga (a boreal mountain is conifers on its lower slopes and alpine tundra above them, which is just what the standard
+// Mountains are), and the bog and the marsh (wetlands that form on flat, poorly drained ground, in basins and gentle hollows, not on rugged slopes).
+// Those four are marked `plainMountains`. The steppe is an arid plain, which a mountain contradicts, so a mountainous steppe is a desert mountain (`mountainAs`).
+export const TREE_LINE = 35;          // no trees on mountainous ground higher than this
+const BARE = [0.55, 0.85];            // the ground turns to bare rock between these heights (0 .. 1, see biomeGroundColor)
+export const biomeLabel = (index, mountain) => BIOMES[index].name + (mountain && index !== MOUNTAIN ? ' mountains' : '');
 // The share of the song's hills that the ground of a biome keeps (flat biomes keep a quarter, rugged ones all of it).
 export const reliefKept = rough => 0.25 + 0.75 * rough;
 const SNOW = [0.9, 0.93, 0.94]; // linear rgb
 
 // Precompute linear-light rgb for every color (vertex colors are interpreted as linear by three.js).
 for (const b of BIOMES) {
-  b.lin = { low: hexToLinear(b.ground[0]), high: hexToLinear(b.ground[1]), water: hexToLinear(b.water), fog: hexToLinear(b.fog) };
+  b.lin = { low: hexToLinear(b.ground[0]), high: hexToLinear(b.ground[1]), water: hexToLinear(b.water), fog: hexToLinear(b.fog), rock: hexToLinear(b.rock) };
 }
 
 export function hexToLinear(hex) {
@@ -161,15 +174,21 @@ export function hexToLinear(hex) {
   return [c((hex >> 16) & 255), c((hex >> 8) & 255), c(hex & 255)];
 }
 
-// Ground color of one biome at a normalized height h01 (0 = valley, 1 = high), written into out[0..2].
-export function biomeGroundColor(index, h01, T, out) {
-  const { low, high } = BIOMES[index].lin;
-  const k = smoothstep(0.35, 0.9, h01);
+// Ground color of one biome at a normalized height h01 (0 = valley, 1 = high), written into out[0..2]. `mountain` (0 .. 1) is how mountainous the
+// land is: the standard Mountains and forest mountains turn to bare rock up high, any other variant keeps its own ground color (its peaks are only free of plants), and both are snow-capped as far as the climate has precipitation.
+export function biomeGroundColor(index, h01, T, mountain, out) {
+  const { low, high, rock } = BIOMES[index].lin;
+  const rocky = index === MOUNTAIN || BIOMES[index].rockPeaks;
+  const k = smoothstep(0.35, 0.9, h01) * (rocky ? 1 : 1 - mountain); // (a variant without rock peaks keeps its base color to the top, instead of shading towards the high-ground color)
   for (let c = 0; c < 3; c++) out[c] = low[c] + (high[c] - low[c]) * k;
-  if (index === MOUNTAIN) {
-    // Colder mountains grow snow lower down.
-    const snow = smoothstep(0.55, 0.85, h01 + (0.5 - T) * 0.5);
-    for (let c = 0; c < 3; c++) out[c] += (SNOW[c] - out[c]) * snow;
+  if (mountain > 0) {
+    if (rocky) { // (other variants keep their own ground color all the way up: "barren" there means no plants, not a different color)
+      const bare = mountain * smoothstep(BARE[0], BARE[1], h01);
+      for (let c = 0; c < 3; c++) out[c] += (rock[c] - out[c]) * bare;
+    }
+    const { snow, rain } = BIOMES[index].weather;
+    const cap = mountain * (BIOMES[index].peakSnow ?? Math.min(1, snow + rain)) * smoothstep(0.55, 0.85, h01 + (0.5 - T) * 0.5); // (colder climates snow lower down)
+    for (let c = 0; c < 3; c++) out[c] += (SNOW[c] - out[c]) * cap;
   }
   return out;
 }
@@ -309,22 +328,27 @@ function countPeaks(values, prominence) {
   return count;
 }
 
-// The biome for a file's readings. Mountains are the most rugged files (ruggedness 1 - mountainShare or more). For every other biome,
-// where the file sits on the grid (in cell widths: temperature `warmth` across between the cut points `tCuts`, `moisture` down between
-// `mCuts`) is compared with each biome's own cell and usual ruggedness, and the closest wins. With shapeWeight 0 that is exactly the
-// cell the file falls in; otherwise only files near a border can change cell, and only towards a biome whose ground fits their hills
-// better. `rough` (0 .. 1) is the ruggedness among files that are not mountains.
+// The biome for a file's readings, and whether its land is mountainous. For the most rugged files (ruggedness 1 - mountainShare or more)
+// the land is mountainous, whatever the biome; the biome is then simply the grid cell the file falls in (or the standard Mountains, where the cell has no mountain variant of its own, see TREE_LINE). For every other file, where it sits
+// on the grid (in cell widths: temperature `warmth` across between the cut points `tCuts`, `moisture` down between `mCuts`) is compared with
+// each biome's own cell and usual ruggedness, and the closest wins. With shapeWeight 0 that is exactly the cell the file falls in; otherwise
+// only files near a border can change cell, and only towards a biome whose ground fits their hills better. `rough` (0 .. 1) is the
+// ruggedness among files that are not mountainous.
 export function pickBiome({ warmth, moisture, ruggedness }, tCuts, mCuts) {
   const rough = clamp(ruggedness / (1 - DEFAULTS.mountainShare), 0, 1);
-  if (ruggedness >= 1 - DEFAULTS.mountainShare) return { biome: MOUNTAIN, rough };
+  const mountain = ruggedness >= 1 - DEFAULTS.mountainShare;
+  const shapeWeight = mountain ? 0 : BIOME_CHOICE.shapeWeight; // (mountains supply the hills themselves, so they don't pull the climate towards hilly biomes)
   const along = (v, [lo, hi]) => clamp(v < lo ? 1 - (lo - v) / Math.max(hi - lo, 1e-6) : v < hi ? 1 + (v - lo) / (hi - lo) : 2 + (v - hi) / Math.max(hi - lo, 1e-6), 0, 3);
   const gx = along(warmth, tCuts), gy = along(moisture, mCuts);
   let biome = 0, best = Infinity;
   for (let i = 0; i < MOUNTAIN; i++) {
-    const cost = (gx - (i % 3) - 0.5) ** 2 + (gy - Math.floor(i / 3) - 0.5) ** 2 + BIOME_CHOICE.shapeWeight * (rough - BIOMES[i].rough) ** 2;
+    const cost = (gx - (i % 3) - 0.5) ** 2 + (gy - Math.floor(i / 3) - 0.5) ** 2 + shapeWeight * (rough - BIOMES[i].rough) ** 2;
     if (cost < best) { best = cost; biome = i; }
   }
-  return { biome, rough };
+  const b = BIOMES[biome];
+  if (mountain && b.plainMountains) biome = MOUNTAIN;
+  else if (mountain && b.mountainAs) biome = BIOMES.findIndex(x => x.id === b.mountainAs);
+  return { biome, mountain, rough };
 }
 
 // Day or night. This depends only on how the music sounds (never on the biome, and the biome never on this): night is quiet,
@@ -343,7 +367,7 @@ export function timeOfDay({ loudness, beatClarity, trebleDb, quiet = 0 }, level 
 export const thinChill = bassDb => BIOME_CHOICE.thinChill * clamp((bassDb - BIOME_CHOICE.thinBassDb[0]) / (BIOME_CHOICE.thinBassDb[1] - BIOME_CHOICE.thinBassDb[0]), 0, 1);
 
 // Temperature, moisture and hill range of the sound between two times, and the biome they point to.
-function chooseBiome(samples, from, to, calibration) {
+function chooseBiome(samples, from, to) {
   const sound = samples.filter(s => s.time >= from && s.time < to && !silent(s));
   if (!sound.length) return { biome: 0, night: false, nightScore: 0, brightness: 0, T: 0.5, M: 0.5, warmth: 0.5, moisture: 0.5, rough: 0, ruggedness: 0, peaks: 0, activity: 0, quiet: [0, 0], dynamicDb: 0, chill: 0, stillness: 0, spread: 0, sustain: 0, level: -18, cuts: { temperature: DEFAULTS.temperatureCuts, moisture: DEFAULTS.moistureCuts[0] }, cues: {}, scores: [] };
   const bands = sound[0].spectrum.length, half = Math.floor(bands / 2);
@@ -385,18 +409,17 @@ function chooseBiome(samples, from, to, calibration) {
   const loudAll = sound.map(s => s.loudness).filter(Number.isFinite), loudTop = [...loudAll].sort((x, y) => x - y)[Math.floor(0.95 * (loudAll.length - 1))] ?? 0;
   const hushed = loudAll.length ? loudAll.filter(v => v < loudTop - BIOME_CHOICE.troughDb[1]).length / loudAll.length : 0;
   const { night, score: nightScore, brightness, stillness } = timeOfDay({ loudness: overall, beatClarity: activity, trebleDb: cues.trebleDb, quiet: hushed },
-    calibration ? calibration.nightLevel() : DEFAULTS.nightLevel);
+    DEFAULTS.nightLevel);
 
-  // Which cell of the 3 x 3 grid (temperature across, moisture down) the file falls in. The cut points come from the
-  // library of files seen so far, so every cell fills about evenly (see Calibration.js); the defaults are plain terciles.
-  const tCuts = calibration ? calibration.temperatureCuts() : DEFAULTS.temperatureCuts;
+  // Which cell of the 3 x 3 grid (temperature across, moisture down) the file falls in, by the fixed cut points in Calibration.js.
+  const tCuts = DEFAULTS.temperatureCuts;
   const column = warmth < tCuts[0] ? 0 : warmth < tCuts[1] ? 1 : 2;
-  const mCuts = calibration ? calibration.moistureCuts(column) : DEFAULTS.fixedMoistureCuts[column] ?? DEFAULTS.moistureCuts[column];
+  const mCuts = DEFAULTS.moistureCuts[column];
   const row = moisture < mCuts[0] ? 0 : moisture < mCuts[1] ? 1 : 2;
 
   // The terrain's shape also counts, in two ways: how TALL the hills are (the hill range) and how often the music PEAKS (swells of
   // loudness per 10 seconds, counted before the ground is smoothed, which would erase the short ones). A file is as rugged as the
-  // larger of the two (see Calibration.js); the most rugged are mountains, and the rest of the biomes also take it into account.
+  // larger of the two (see Calibration.js); the most rugged are mountainous, and the rest of the biomes also take it into account.
   const loud = sound.map(s => s.loudness).filter(Number.isFinite);
   // Quiet time (logged only, not yet used to decide anything): the share of the sound spent in troughs, more than 6 and more than 12 dB
   // below the file's loud level. A sparse song (a stomp and a clap, with silence between) spends most of its time there; a dense one, little.
@@ -406,14 +429,14 @@ function chooseBiome(samples, from, to, calibration) {
   const spacing = samples.length > 1 ? (samples[samples.length - 1].time - samples[0].time) / (samples.length - 1) : 0.25; // seconds between samples
   const dynamicDb = loudSorted.length ? loudLevel - loudSorted[Math.floor(0.05 * (loudSorted.length - 1))] : 0; // loudness range, 95th minus 5th percentile (logged only)
   const peaks = loud.length > 1 ? (countPeaks(loud, BIOME_CHOICE.peakDb) * BIOME_CHOICE.peakWindow) / (loud.length * spacing) : 0;
-  const ruggedness = calibration ? calibration.ruggedness(spread, peaks) : Math.max(ruggednessFromSpread(spread), ruggednessFromPeaks(peaks));
-  const { biome, rough } = pickBiome({ warmth, moisture, ruggedness }, tCuts, mCuts);
-  return { biome, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, quiet, dynamicDb, chill, stillness, cues, scores };
+  const ruggedness = Math.max(ruggednessFromSpread(spread), ruggednessFromPeaks(peaks));
+  const { biome, mountain, rough } = pickBiome({ warmth, moisture, ruggedness }, tCuts, mCuts);
+  return { biome, mountain, rough, ruggedness, peaks, cuts: { temperature: tCuts, moisture: mCuts }, night, nightScore, brightness, T, M, warmth, moisture, spread, sustain, level: overall, activity, quiet, dynamicDb, chill, stillness, cues, scores };
 }
 
 /* ------------------------------ the biome map ------------------------------ */
 
-export function createBiomeMap({ features, seed = 1, calibration = null }) {
+export function createBiomeMap({ features, seed = 1 }) {
   const samples = ensureSpectrum(features.samples);
   const N = samples.length;
   const B = samples[0].spectrum.length;
@@ -433,7 +456,7 @@ export function createBiomeMap({ features, seed = 1, calibration = null }) {
 
   // The file's biome(s), and where along the road each applies.
   const zOf = t => (features.timeline ? features.timeline.zAt(t) : (t / duration) * WORLD.length);
-  const parts = findParts(samples, duration).map(p => ({ ...p, ...chooseBiome(samples, p.from, p.to, calibration), zFrom: zOf(p.from), zTo: zOf(p.to) }));
+  const parts = findParts(samples, duration).map(p => ({ ...p, ...chooseBiome(samples, p.from, p.to), zFrom: zOf(p.from), zTo: zOf(p.to) }));
 
   // Biome weights at road position z (a single 1, except in the short handover between two pieces of a compilation).
   // Returns the index of the strongest biome.
@@ -453,8 +476,8 @@ export function createBiomeMap({ features, seed = 1, calibration = null }) {
     return best;
   }
   // How mountainous the road at z is (0..1): the terrain asks this to know where to raise peaks.
-  const hasMountains = parts.some(p => p.biome === MOUNTAIN);
-  const mountainAt = z => { z = wrapZ(z); let w = 0; parts.forEach((p, k) => { if (p.biome === MOUNTAIN) w += partWeight(k, z); }); return w; };
+  const hasMountains = parts.some(p => p.mountain);
+  const mountainAt = z => { z = wrapZ(z); let w = 0; parts.forEach((p, k) => { if (p.mountain) w += partWeight(k, z); }); return w; };
   const partAt = z => { 
     const localZ = wrapZ(z); 
     if(parts.length === 0) throw new Error("Biome map contains no parts");
@@ -503,7 +526,7 @@ export function createBiomeMap({ features, seed = 1, calibration = null }) {
   // How much of the road at z is night (0..1; fractional only in the short handover between pieces of a compilation).
   const nightAt = z => { z = wrapZ(z); let w = 0; parts.forEach((p, k) => { if (p.night) w += partWeight(k, z); }); return w; };
   // How much of the song's hills the ground keeps at z (1 = all, less where the biome is flat).
-  const reliefAt = z => { z = wrapZ(z); let g = 0; parts.forEach((p, k) => { g += partWeight(k, z) * reliefKept(BIOMES[p.biome].rough); }); return g; };
+  const reliefAt = z => { z = wrapZ(z); let g = 0; parts.forEach((p, k) => { g += partWeight(k, z) * (p.mountain ? 1 : reliefKept(BIOMES[p.biome].rough)); }); return g; };
   return { fieldsAt, weightsAt, partAt, parts, hasMountains, mountainAt, nightAt, reliefAt };
 }
 
