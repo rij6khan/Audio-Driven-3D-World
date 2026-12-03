@@ -1,0 +1,526 @@
+{
+  "about": "Approved results, all Billy Joel. Biome and time of day are calculated independently, so each has its own benchmarks; a combined example is recorded as one entry in each list. 'readings' are the app's own [biome] console values. status: approved = keep this result whatever else changes; pending = the result the user wants. Run `node benchmarks.check.mjs` from the project folder to check them.",
+  "biome": [
+    {
+      "song": "Lullabye (Goodnight, My Angel)",
+      "status": "approved",
+      "expect": "Savanna",
+      "readings": {
+        "temperature": 0.662,
+        "moisture": 0.49,
+        "hillRange": 18.7,
+        "loudnessPeaksPer10s": 3.68,
+        "registerDb": {
+          "bass": -15.6,
+          "middle": -1.7,
+          "treble": -5.4
+        },
+        "quietTime": [
+          0.52,
+          0.21
+        ],
+        "loudnessRangeDb": 21.6,
+        "loudestBandHz": [
+          105,
+          199,
+          522
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.458,
+          0.577
+        ],
+        "moisture": [
+          0.43,
+          0.656
+        ]
+      },
+      "note": "Savanna is acceptable (night). The user's top choice would be a polar biome (Tundra), but its temperature reads warm (0.662), so nothing in the current readings supports it."
+    },
+    {
+      "song": "And So It Goes",
+      "status": "approved",
+      "expect": "Savanna",
+      "readings": {
+        "temperature": 0.72,
+        "moisture": 0.5,
+        "hillRange": 10.1,
+        "loudnessPeaksPer10s": 4.23,
+        "registerDb": {
+          "bass": -10.8,
+          "middle": -1.5,
+          "treble": -6.8
+        },
+        "quietTime": [
+          0.44,
+          0.16
+        ],
+        "loudnessRangeDb": 19.0,
+        "loudestBandHz": [
+          105,
+          199,
+          275
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.458,
+          0.577
+        ],
+        "moisture": [
+          0.426,
+          0.656
+        ]
+      }
+    },
+    {
+      "song": "She's Always a Woman",
+      "status": "approved",
+      "expect": "Rainforest",
+      "readings": {
+        "temperature": 0.684,
+        "moisture": 0.707,
+        "hillRange": 17.3,
+        "loudnessPeaksPer10s": 4.17
+      },
+      "cuts": {
+        "temperature": [
+          0.51,
+          0.611
+        ],
+        "moisture": [
+          0.38,
+          0.62
+        ]
+      }
+    },
+    {
+      "song": "Only the Good Die Young",
+      "status": "approved",
+      "expect": "Taiga",
+      "readings": {
+        "temperature": 0.427,
+        "moisture": 0.765,
+        "hillRange": 21.5,
+        "loudnessPeaksPer10s": 4.89
+      },
+      "cuts": {
+        "temperature": [
+          0.501,
+          0.592
+        ],
+        "moisture": [
+          0.573,
+          0.784
+        ]
+      }
+    },
+    {
+      "song": "Movin' Out (Anthony's Song)",
+      "status": "approved",
+      "was": "Boreal bog",
+      "expect": "Mountains",
+      "readings": {
+        "temperature": 0.403,
+        "moisture": 0.824,
+        "hillRange": 13.2,
+        "loudnessPeaksPer10s": 6.6
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.55,
+          0.78
+        ]
+      }
+    },
+    {
+      "song": "Scenes From An Italian Restaurant",
+      "status": "approved",
+      "expect": "Taiga",
+      "readings": {
+        "temperature": 0.458,
+        "moisture": 0.688,
+        "hillRange": 23.6,
+        "loudnessPeaksPer10s": 5.27
+      },
+      "cuts": {
+        "temperature": [
+          0.491,
+          0.579
+        ],
+        "moisture": [
+          0.586,
+          0.777
+        ]
+      }
+    },
+    {
+      "song": "We Will Rock You (Queen)",
+      "status": "approved",
+      "expect": "Steppe",
+      "readings": {
+        "temperature": 0.554,
+        "moisture": 0.687,
+        "hillRange": 15.2,
+        "loudnessPeaksPer10s": 5.38
+      },
+      "cuts": {
+        "temperature": [
+          0.481,
+          0.558
+        ],
+        "moisture": [
+          0.44,
+          0.7
+        ]
+      }
+    },
+    {
+      "song": "Piano Man",
+      "status": "pending",
+      "expect": "Temperate forest",
+      "readings": {
+        "temperature": 0.579,
+        "moisture": 0.702,
+        "hillRange": 23.9,
+        "loudnessPeaksPer10s": 5.28
+      },
+      "cuts": {
+        "temperature": [
+          0.484,
+          0.59
+        ],
+        "moisture": [
+          0.477,
+          0.693
+        ]
+      }
+    },
+    {
+      "song": "Dancing Queen",
+      "status": "pending",
+      "expect": "Boreal bog",
+      "readings": {
+        "temperature": 0.288,
+        "moisture": 0.928,
+        "hillRange": 13.1,
+        "loudnessPeaksPer10s": 3.42
+      },
+      "cuts": {
+        "temperature": [
+          0.484,
+          0.59
+        ],
+        "moisture": [
+          0.585,
+          0.776
+        ]
+      }
+    },
+    {
+      "song": "Isle of Innisfree (Bing Crosby)",
+      "status": "approved",
+      "expect": "Rainforest",
+      "readings": {
+        "temperature": 0.76,
+        "moisture": 0.74,
+        "hillRange": 8.5,
+        "loudnessPeaksPer10s": 5.37
+      },
+      "cuts": {
+        "temperature": [
+          0.458,
+          0.579
+        ],
+        "moisture": [
+          0.398,
+          0.598
+        ]
+      }
+    },
+    {
+      "song": "Nella Fantasia (Celtic Woman)",
+      "status": "approved",
+      "expect": "Mountains",
+      "readings": {
+        "temperature": 0.571,
+        "moisture": 0.526,
+        "hillRange": 27.5,
+        "loudnessPeaksPer10s": 2.8
+      },
+      "cuts": {
+        "temperature": [
+          0.45,
+          0.578
+        ],
+        "moisture": [
+          0.495,
+          0.697
+        ]
+      },
+      "note": "User is fine with Mountains (earlier recommendation was Desert)."
+    },
+    {
+      "song": "Isle of Innisfree (Celtic Woman)",
+      "status": "pending",
+      "expect": "Tundra",
+      "readings": {
+        "temperature": 0.656,
+        "moisture": 0.233,
+        "hillRange": 21.5,
+        "loudnessPeaksPer10s": 5.7,
+        "registerDb": {
+          "bass": -14.7,
+          "middle": -2.0,
+          "treble": -4.7
+        },
+        "quietTime": [
+          0.64,
+          0.28
+        ],
+        "loudnessRangeDb": 20.6,
+        "loudestBandHz": [
+          145,
+          379,
+          522
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.463,
+          0.581
+        ],
+        "moisture": [
+          0.42,
+          0.649
+        ]
+      },
+      "note": "user asked for a polar climate"
+    },
+    {
+      "song": "River of Dreams",
+      "status": "approved",
+      "expect": "Temperate forest",
+      "readings": {
+        "temperature": 0.577,
+        "moisture": 0.724,
+        "hillRange": 24.5,
+        "loudnessPeaksPer10s": 3.28,
+        "registerDb": {
+          "bass": -4.0,
+          "middle": -4.6,
+          "treble": -5.8
+        },
+        "quietTime": [
+          0.2,
+          0.1
+        ],
+        "loudnessRangeDb": 21.4,
+        "loudestBandHz": [
+          55,
+          76,
+          105
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.458,
+          0.656
+        ],
+        "moisture": [
+          0.514,
+          0.696
+        ]
+      }
+    },
+    {
+      "song": "An Innocent Man",
+      "status": "approved",
+      "expect": "Boreal bog",
+      "readings": {
+        "temperature": 0.473,
+        "moisture": 0.933,
+        "hillRange": 19.3,
+        "loudnessPeaksPer10s": 2.49,
+        "registerDb": {
+          "bass": -7.1,
+          "middle": -4.2,
+          "treble": -3.7
+        },
+        "quietTime": [
+          0.09,
+          0.04
+        ],
+        "loudnessRangeDb": 10.7,
+        "loudestBandHz": [
+          55,
+          105,
+          199
+        ]
+      },
+      "cuts": {
+        "temperature": [
+          0.554,
+          0.656
+        ],
+        "moisture": [
+          0.622,
+          0.795
+        ]
+      }
+    }
+  ],
+  "timeOfDay": [
+    {
+      "song": "Lullabye (Goodnight, My Angel)",
+      "status": "approved",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -23.1,
+        "beatClarity": 0.0,
+        "trebleDb": -20.2
+      }
+    },
+    {
+      "song": "And So It Goes",
+      "status": "approved",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -22.6,
+        "beatClarity": 0.0,
+        "trebleDb": -22.1
+      }
+    },
+    {
+      "song": "She's Always a Woman",
+      "status": "approved",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -25.9,
+        "beatClarity": 0.0,
+        "trebleDb": -20.7
+      }
+    },
+    {
+      "song": "Movin' Out (Anthony's Song)",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -21.7,
+        "beatClarity": 0.35,
+        "trebleDb": -14.8
+      }
+    },
+    {
+      "song": "Only the Good Die Young",
+      "status": "approved",
+      "was": "night",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -22.6,
+        "beatClarity": 0.0,
+        "trebleDb": -12.2
+      }
+    },
+    {
+      "song": "Scenes From An Italian Restaurant",
+      "status": "approved",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -23.4,
+        "beatClarity": 0.0,
+        "trebleDb": -15.1
+      }
+    },
+    {
+      "song": "We Will Rock You (Queen)",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -17.1,
+        "beatClarity": 0.0,
+        "trebleDb": -18.0
+      }
+    },
+    {
+      "song": "Piano Man",
+      "status": "pending",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -23.9,
+        "beatClarity": 0.0,
+        "trebleDb": -18.44
+      }
+    },
+    {
+      "song": "Dancing Queen",
+      "status": "pending",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -19.2,
+        "beatClarity": 0.32,
+        "trebleDb": -10.88
+      }
+    },
+    {
+      "song": "Isle of Innisfree (Bing Crosby)",
+      "status": "approved",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -21.9,
+        "beatClarity": 0.0,
+        "trebleDb": -29.3
+      }
+    },
+    {
+      "song": "Nella Fantasia (Celtic Woman)",
+      "status": "pending",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -18.3,
+        "beatClarity": 0.0,
+        "trebleDb": -23.3
+      }
+    },
+    {
+      "song": "Isle of Innisfree (Celtic Woman)",
+      "status": "pending",
+      "expect": "night",
+      "readings": {
+        "loudnessDb": -19.8,
+        "beatClarity": 0.0,
+        "trebleDb": -23.4
+      }
+    },
+    {
+      "song": "River of Dreams",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -16.0,
+        "beatClarity": 0.0,
+        "trebleDb": -15.2
+      }
+    },
+    {
+      "song": "An Innocent Man",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -13.4,
+        "beatClarity": 0.32,
+        "trebleDb": -14.5
+      }
+    }
+  ],
+  "notes": [
+    "Time of day is a fixed absolute rule, and loudness peaks play no part in it.",
+    "A biome entry is checked only when it has the cut points the app used (printed in the [biome] line). Lullabye and And So It Goes need their lines pasted again (with the new peaks and cut points) before they can be checked.",
+    "The biome check uses the default hill-range scale, not your library's ranking, so it is a close check, not an exact replay."
+  ]
+}

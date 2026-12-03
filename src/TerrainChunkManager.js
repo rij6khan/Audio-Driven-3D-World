@@ -4,10 +4,15 @@ import { createTerrain } from './TerrainGenerator.js';
 import { createRoad } from './RoadGenerator.js';
 import { createScenery } from './PropGenerator.js';
 import { createBiomeMap } from './BiomeGenerator.js';
+import { loopingView } from './Timeline.js';
 
 const CHUNK_LENGTH = 280;
-const CHUNKS_AHEAD = 2;
-const CHUNKS_BEHIND = 1;
+// Chunks are made this far ahead: 4 x 280 = 1120+ units, past where even the thinnest fog (0.0022) has hidden everything (about 1000), so no chunk's
+// far edge is ever seen appearing. (The ground beyond curves below the horizon too: see Curvature.js.)
+const CHUNKS_AHEAD = 4;
+// Behind the car it is the same distance as ahead: whichever way the camera points (a look back, the 3rd-person view, a glance to the
+// side), a chunk is only removed once it is further away than anything can be seen, so no terrain is ever seen to vanish.
+const CHUNKS_BEHIND = 4;
 
 function disposeGroup(group) {
   const geometries = new Set();
@@ -32,7 +37,7 @@ function disposeGroup(group) {
 }
 
 export class TerrainChunkManager {
-  constructor({ features, seed }) {
+  constructor({ features, seed, calibration = null }) {
     this.features = features;
     this.seed = seed;
 
@@ -43,8 +48,9 @@ export class TerrainChunkManager {
 
     // Analyze the biome once for the entire audio file.
     this.biomeMap = createBiomeMap({
-      features,
-      seed
+      features: loopingView(features), // (the land is always that of a looping road: see createTerrain)
+      seed,
+      calibration
     });
   }
 
@@ -99,18 +105,25 @@ export class TerrainChunkManager {
   });
 
     group.add(terrain.mesh);
+    group.add(terrain.far); // the land carried on to the horizon
 
     if (terrain.water) {
       group.add(terrain.water);
     }
 
-    const road = createRoad({
-      profile: terrain.roadProfile,
-      startZ,
-      endZ
-    });
+    // (A road with ends has none past its cul-de-sac, only the land.)
+    const looping = this.features.timeline?.loops !== false;
+    const roadEnd = looping ? Infinity : this.features.timeline.length + this.features.timeline.culEnd;
+    if (startZ < roadEnd) {
+      const road = createRoad({
+        profile: terrain.roadProfile,
+        startZ,
+        endZ,
+        endCap: !looping
+      });
 
-    group.add(road);
+      group.add(road);
+    }
 
     createScenery({
       scene: group,
@@ -177,10 +190,8 @@ export class TerrainChunkManager {
       Math.floor(playerZ / CHUNK_LENGTH)
     );
 
-    const firstIndex = Math.max(
-      0,
-      currentIndex - CHUNKS_BEHIND
-    );
+    // (At the start of the road this is chunk -1: the cul-de-sac and the hills behind it.)
+    const firstIndex = Math.max(-1, currentIndex - CHUNKS_BEHIND); // (nothing is built further back than the cul-de-sac's hills)
     for (const [index, chunk] of this.chunks) {
       const next = this.chunks.get(index + 1);
 
@@ -230,6 +241,16 @@ export class TerrainChunkManager {
     }
 
     return this.chunks.get(currentIndex);
+  }
+
+  // Forget the chunks that reach beyond road position z, so they are generated again (when the road's end has changed, say).
+  invalidateBeyond(z) {
+    for (const [index, chunk] of this.chunks) {
+      if (chunk.endZ <= z) continue;
+      this.group.remove(chunk.group);
+      chunk.dispose();
+      this.chunks.delete(index);
+    }
   }
 
   getChunkAt(z) {

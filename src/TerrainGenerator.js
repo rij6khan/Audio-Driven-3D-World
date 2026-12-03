@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { sampleAudioFeatures } from './audioData.js';
-import { timeAtZ } from './Timeline.js';
+import { timeAtZ, loopingView } from './Timeline.js';
 import { createNoise } from './noise.js';
-import { WORLD, createRoadProfile, roadCenterX } from './RoadGenerator.js';
+import { WORLD, CUL_DE_SAC, createRoadProfile, roadCenterX } from './RoadGenerator.js';
 import {
-  BIOMES, createBiomeMap, biomeGroundColor, blendBiomeColor, smoothstep,
+  BIOMES, NIGHT, createBiomeMap, biomeGroundColor, blendBiomeColor, smoothstep,
 } from './BiomeGenerator.js';
 import { sampleLoopedFeatures } from './LoopedAudio.js';
+import { SHAPING } from './FeatureShaper.js';
+import { bendToHorizon } from './Curvature.js';
 
 const WATER = {
   ring: 7,               // radius (world units) of the ring of ground sampled to find a basin's rim
@@ -24,10 +26,24 @@ const MOUNTAIN_SHAPE = { start: 24, full: 90, height: 85, baseFreq: 0.011, octav
 // The ground is graded to meet the road: level with the road out to `flat`, then blending back to the natural ground by `far`.
 const ROADBED = { flat: 6.5, far: 22 };
 
+// How the audio's hills are carried sideways, off the road: how far (world units) the pattern is shifted, how fast the shift
+// changes across the road and along it, and where (distance from the road) the shifting fades in.
+
+const GROUND = { shear: 50, shearX: 0.02, shearZ: 0.004, fade: [10, 60] };
+
+// The horizon: the same ground carried outward from the generated terrain to the left and right, on a grid whose cells grow
+// with distance (so it stays cheap), until the fog swallows it. Each chunk carries its own strips, on its own rows.
+const HORIZON = { reach: 1100, firstCell: 2.6, growth: 1.1, skirt: 12 };
+
 export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, biomeMap: sharedBiomeMap = null }) {
   const CHUNK_SIZE = 1.4;
+  const loops = features.timeline?.loops !== false;
+  const length = features.timeline?.length ?? WORLD.length;
   const noise = createNoise(seed);
-  const biomeMap = sharedBiomeMap ?? createBiomeMap({ features, seed });
+  // The land is always the land of a looping road, so past either end of a road with ends it is what the loop would have there (only without
+  // the road): it matches the land beside the road near that end, and a mountain end carries on into mountains.
+  const landFeatures = loopingView(features);
+  const biomeMap = sharedBiomeMap ?? createBiomeMap({ features: landFeatures, seed });
   const nx = WORLD.terrainSegmentsX;
   const nz = Math.ceil((endZ - startZ) / CHUNK_SIZE);
   const cols = nx + 1;
@@ -36,7 +52,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
 
   // Where the road is at height z (remembered, since a whole row of ground points asks about the same z).
   let memoZ = NaN, memoX = 0;
-  const roadXAt = z => { if (z !== memoZ) { memoZ = z; memoX = roadCenterX(z, features, seed); } return memoX; };
+  const roadXAt = z => { if (z !== memoZ) { memoZ = z; memoX = roadCenterX(z, landFeatures, seed); } return memoX; };
 
   // Peak height of the mountains at (x, z), `d` units from the road.
   function peaks(x, z, d, energy) {
@@ -58,10 +74,14 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   // The natural ground: the audio sets the broad hills (`relief`, from FeatureShaper); noise makes them natural; and in
   // a mountain biome, peaks rise away from the road.
   function naturalHeight(x, z) {
-    const audio = sampleLoopedFeatures(features, z);
+    // The audio shapes the ground along the road only; off the road its pattern is carried sideways on a slow, wandering
+    // shear, so the ground slopes across the road about as much as along it (and not in straight bands across the land).
+    const away = smoothstep(GROUND.fade[0], GROUND.fade[1], Math.abs(x - roadXAt(z)));  // 0 on the road, which is untouched
+    const audio = sampleLoopedFeatures(landFeatures, z + away * GROUND.shear * noise(x * GROUND.shearX + 9.1, z * GROUND.shearZ - 4.7));
     const rolling = noise(x * 0.016 + seed, z * 0.012) * (1.5 + audio.energy * 2);
     const detail = noise(x * 0.04, z * 0.035 + seed) * 0.65;
-    let height = audio.relief + rolling + detail;
+    // (flat biomes keep only part of the song's hills, measured from the height of a typical song)
+    let height = SHAPING.centerHeight + biomeMap.reliefAt(z) * (audio.relief - SHAPING.centerHeight + rolling + detail);
     if (biomeMap.hasMountains) {
       const mountainous = biomeMap.mountainAt(z);
       if (mountainous > 0) height += mountainous * peaks(x, z, Math.abs(x - roadXAt(z)), audio.energy);
@@ -81,13 +101,25 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   // The road, and the ground graded to meet it: level with the road surface beside it, easing back to the natural
   // ground further out. Because the ground IS the road surface under and beside the road, the road can't clip into it.
   const ROAD_PADDING = 140;
-  const roadProfile = createRoadProfile({ features, seed, naturalHeight, startZ: Math.max(0, startZ - ROAD_PADDING), endZ: endZ + ROAD_PADDING });
+  const roadEnd = loops ? Infinity : length + (features.timeline?.culEnd ?? 0); // where a road with ends finishes (in its cul-de-sac)
+  const roadProfile = createRoadProfile({ features, seed, naturalHeight, startZ: Math.min(Math.max(startZ - ROAD_PADDING, -(features.timeline?.culStart ?? 0)), roadEnd - 2), endZ: Math.min(endZ + ROAD_PADDING, roadEnd) });
   const near = {};
+  // The cul-de-sacs (round turnarounds at the ends of the road) are graded like a road as wide as they are, so their ground is
+  // level and round, too.
+  const caps = [];
+  if (roadProfile.zs[0] < 0) caps.push({ x: roadProfile.xs[0], z: roadProfile.zs[0], y: roadProfile.ys[0] });
+  const lastPoint = roadProfile.n - 1;
+  if (!loops && roadProfile.zs[lastPoint] >= roadEnd - 1) caps.push({ x: roadProfile.xs[lastPoint], z: roadProfile.zs[lastPoint], y: roadProfile.ys[lastPoint] });
   function baseHeight(x, z) {
     const natural = naturalHeight(x, z);
     roadProfile.nearest(x, z, near);
-    const grade = 1 - smoothstep(ROADBED.flat, ROADBED.far, near.d);
-    return grade > 0 ? natural + (near.y - natural) * grade : natural;
+    let d = near.d, y = near.y;
+    for (const cap of caps) {
+      const dc = Math.hypot(x - cap.x, z - cap.z) - (CUL_DE_SAC.radius - WORLD.roadWidth / 2); // (as far from a road this wide as from its edge)
+      if (dc < d) { d = dc; y = cap.y; }
+    }
+    const grade = 1 - smoothstep(ROADBED.flat, ROADBED.far, d);
+    return grade > 0 ? natural + (y - natural) * grade : natural;
   }
 
   /* ---- Pass 1: heights without water, then measure how rugged the terrain is ---- */
@@ -138,7 +170,11 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     biomeMap.fieldsAt(x, z, roadX, out);
     let w = 0;
     if (out.water >= 0.02) {
-      const clear = smoothstep(WATER.roadClear[0], WATER.roadClear[1], Math.abs(x - roadX));
+      // (no water near the sides of the generated terrain either, where it has to match the horizon beyond)
+      const edge = smoothstep(2, 22, WORLD.width / 2 - Math.abs(x));
+      let fromRoad = Math.abs(x - roadX);
+      for (const cap of caps) fromRoad = Math.min(fromRoad, Math.hypot(x - cap.x, z - cap.z) - (CUL_DE_SAC.radius - WORLD.roadWidth / 2)); // (water keeps clear of the round ends, too)
+      const clear = smoothstep(WATER.roadClear[0], WATER.roadClear[1], fromRoad) * edge;
       if (clear > 0) {
         const flat = 1 - smoothstep(flatLo, flatHi, slopeAt(x, z)); // lakes sit on gentle ground
         w = out.water * clear * flat;
@@ -192,6 +228,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
       throw new Error(`no biome part found for Z=${z}`);
     }
     const rowT = part.T;
+    const rowNight = biomeMap.nightAt(z); // and whether it is night there (the ground takes a cool tint)
     for (let ix = 0; ix < cols; ix++) {
       const i = iz * cols + ix;
       const x = (ix / nx - 0.5) * WORLD.width;
@@ -208,6 +245,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
         biomeGroundColor(b, h01, rowT, ground);
         accum[0] += w * ground[0]; accum[1] += w * ground[1]; accum[2] += w * ground[2];
       }
+      if (rowNight > 0) for (let c = 0; c < 3; c++) accum[c] *= 1 + (NIGHT.tint[c] - 1) * rowNight;
       const isWet = scratch.w > WATER.minVisible && scratch.level > y;
       if (isWet) {
         // Lake beds look darker and bluer through the water.
@@ -249,9 +287,9 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   geometry.setAttribute('color', colorAttribute);
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({
+  const material = bendToHorizon(new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 1, metalness: 0, flatShading: false,
-  });
+  }));
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.name = 'procedural-terrain';
@@ -273,12 +311,82 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     waterGeometry.setAttribute('color', new THREE.Float32BufferAttribute(waterColors, 3));
     waterGeometry.setIndex(waterIndices);
     waterGeometry.computeVertexNormals();
-    const waterMaterial = new THREE.MeshStandardMaterial({
+    const waterMaterial = bendToHorizon(new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.82,
-    });
+    }));
     water = new THREE.Mesh(waterGeometry, waterMaterial);
     water.name = 'procedural-water';
   }
 
-  return { mesh, water, getHeight, biomeAt, biomeMap, roadProfile };
+  /* ---- The horizon: the land carried on to the fog in every direction ---- */
+  // Same height function, same biome colors, so the land simply continues past the edges of what was generated.
+  const farPositions = [], farColors = [], farIndices = [];
+  const farColor = [0, 0, 0];
+  // Grid lines from `edge` outward by HORIZON.reach, cells growing with distance (ascending order, edge not included).
+  const outward = (edge, direction) => {
+    const lines = [];
+    let pos = 0, step = HORIZON.firstCell;
+    while (pos < HORIZON.reach) { pos = Math.min(HORIZON.reach, pos + step); lines.push(edge + direction * pos); step *= HORIZON.growth; }
+    return direction < 0 ? lines.reverse() : lines;
+  };
+  const evenly = (from, to, n) => Array.from({ length: n + 1 }, (_, k) => from + ((to - from) * k) / n);
+
+  // One block of the horizon on the grid xs by zs. `skirtSide` is the edge that meets the fine terrain: a wall of the same
+  // colors hangs below it, hiding any hairline gap where the fine and coarse grids don't line up exactly.
+  function addGrid(xs, zs, skirtSide) {
+    const first = farPositions.length / 3, width = xs.length;
+    for (const z of zs) {
+      biomeMap.weightsAt(z, weights);
+      const rowT = biomeMap.partAt(z).T, rowNight = biomeMap.nightAt(z);
+      for (const x of xs) {
+        const y = baseHeight(x, z), h01 = THREE.MathUtils.clamp((y - 1) / 45, 0, 1);
+        accum[0] = accum[1] = accum[2] = 0;
+        for (let b = 0; b < BIOMES.length; b++) {
+          if (weights[b] < 0.002) continue;
+          biomeGroundColor(b, h01, rowT, ground);
+          accum[0] += weights[b] * ground[0]; accum[1] += weights[b] * ground[1]; accum[2] += weights[b] * ground[2];
+        }
+        if (rowNight > 0) for (let c = 0; c < 3; c++) accum[c] *= 1 + (NIGHT.tint[c] - 1) * rowNight;
+        const shade = 0.88 + 0.12 * (0.5 + 0.5 * noise(x * 0.11, z * 0.11));
+        farPositions.push(x, y, z);
+        farColors.push(accum[0] * shade, accum[1] * shade, accum[2] * shade);
+      }
+    }
+    for (let j = 0; j < zs.length - 1; j++) {
+      for (let i = 0; i < width - 1; i++) {
+        const a = first + j * width + i, b = a + 1, c = a + width, d = c + 1;
+        farIndices.push(a, c, b, b, c, d);
+      }
+    }
+    const edge = [];
+    if (skirtSide === 'xmax') for (let j = 0; j < zs.length; j++) edge.push(first + j * width + width - 1);
+    if (skirtSide === 'xmin') for (let j = 0; j < zs.length; j++) edge.push(first + j * width);
+    if (skirtSide === 'zmax') for (let i = 0; i < width; i++) edge.push(first + (zs.length - 1) * width + i);
+    if (skirtSide === 'zmin') for (let i = 0; i < width; i++) edge.push(first + i);
+    const wall = farPositions.length / 3;
+    for (const v of edge) {
+      farPositions.push(farPositions[v * 3], farPositions[v * 3 + 1] - HORIZON.skirt, farPositions[v * 3 + 2]);
+      farColors.push(farColors[v * 3], farColors[v * 3 + 1], farColors[v * 3 + 2]);
+    }
+    for (let k = 0; k < edge.length - 1; k++) {
+      const a = edge[k], b = edge[k + 1], c = wall + k, d = wall + k + 1;
+      farIndices.push(a, c, b, b, c, d, a, b, c, b, d, c); // (both faces, so the wall shows from either side)
+    }
+  }
+
+  const half = WORLD.width / 2;
+  const left = outward(-half, -1), right = outward(half, 1);
+  const zMain = evenly(startZ, endZ, nz); // the very same rows as this chunk's fine terrain, so the two meet exactly along the seam
+  addGrid([...left, -half], zMain, 'xmax');  // to the left of the generated terrain
+  addGrid([half, ...right], zMain, 'xmin');  // to the right
+
+  const farGeometry = new THREE.BufferGeometry();
+  farGeometry.setAttribute('position', new THREE.Float32BufferAttribute(farPositions, 3));
+  farGeometry.setAttribute('color', new THREE.Float32BufferAttribute(farColors, 3));
+  farGeometry.setIndex(farIndices);
+  farGeometry.computeVertexNormals();
+  const far = new THREE.Mesh(farGeometry, bendToHorizon(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })));
+  far.name = 'procedural-horizon';
+
+  return { mesh, far, water, getHeight, biomeAt, biomeMap, roadProfile };
 }
