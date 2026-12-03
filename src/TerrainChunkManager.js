@@ -37,7 +37,7 @@ function disposeGroup(group) {
 }
 
 export class TerrainChunkManager {
-  constructor({ features, seed, calibration = null }) {
+  constructor({ features, seed }) {
     this.features = features;
     this.seed = seed;
 
@@ -49,8 +49,7 @@ export class TerrainChunkManager {
     // Analyze the biome once for the entire audio file.
     this.biomeMap = createBiomeMap({
       features: loopingView(features), // (the land is always that of a looping road: see createTerrain)
-      seed,
-      calibration
+      seed
     });
   }
 

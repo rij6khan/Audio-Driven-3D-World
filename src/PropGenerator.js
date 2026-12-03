@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WORLD, roadCenterX, CUL_DE_SAC } from './RoadGenerator.js';
-import { BIOMES } from './BiomeGenerator.js';
+import { BIOMES, TREE_LINE } from './BiomeGenerator.js';
 import { sampleAudioFeatures } from './audioData.js';
 import { timeAtZ } from './Timeline.js';
 import { createNoise } from './noise.js';
@@ -15,6 +15,9 @@ const ROCK = { maxSlope: 0.6, maxBulge: 0.35 };
 
 // `parent` is the object everything is added to (pass the world group, so clearWorld() removes it).
 // `biomeAt(x, z)` comes from createTerrain and says which biomes (and how much water) are at a spot.
+// Mountainous ground above the tree line has no trees, in any biome.
+const aboveTreeLine = info => info.mountain > 0.5 && info.height > TREE_LINE;
+
 export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeMap, features, seed, startZ=0, endZ=WORLD.length, chunkIndex=0 }) {
   const rng = seededRandom(seed + 717 + chunkIndex * 9973);
   const noise = createNoise(seed + 11);
@@ -119,6 +122,14 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
         addPart(trees, trunkGeometry, m, x + Math.cos(a) * off, g + h * 0.5, z + Math.sin(a) * off, s * 0.035, h, s * 0.035);
       }
     },
+    tuft(x, g, z, s, hex, r) { // a clump of short grass blades leaning out from the middle
+      const m = colored(hex);
+      for (let k = 0; k < 3; k++) {
+        const a = r * 6.28 + k * 2.1, lean = 0.22 + 0.12 * k, h = s * (0.75 + 0.15 * k);
+        addPart(trees, trunkGeometry, m, x + Math.cos(a) * h * lean * 0.5, g + h * 0.48, z + Math.sin(a) * h * lean * 0.5,
+          s * 0.07, h, s * 0.07, [Math.sin(a) * lean, 0, -Math.cos(a) * lean]);
+      }
+    },
     shrub(x, g, z, s, hex) {
       addPart(trees, sphereGeometry, colored(hex), x, g + s * 0.12, z, s * 0.45, s * 0.28, s * 0.45);
     },
@@ -163,7 +174,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     if (info.water > 0.03) continue; // no trees in water or on the wet shore
     const biome = BIOMES[pickBiome(info.weights)];
     const spec = biome.tree;
-    if (spec.maxHeight && info.height > spec.maxHeight) continue; // no trees above the tree line
+    if (aboveTreeLine(info)) continue;
     const roll = rng(), colorRoll = rng(), sizeRoll = rng(), spin = rng();
     const busy = busyAt(z);
     if (!spec || roll > spec.density * (spec.dense ? Math.max(1, crowdAt(x, z, busy)) : crowdAt(x, z, busy))) continue;
@@ -184,7 +195,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
       const info = biomeAt(x, z);
       if (info.water > 0.03) continue;
       const spec = BIOMES[pickBiome(info.weights)].tree;
-      if (!spec.thick) continue;
+      if (!spec.thick || aboveTreeLine(info)) continue;
       const roll = rng(), colorRoll = rng(), sizeRoll = rng(), spin = rng();
       const busy = busyAt(z);
       if (roll > spec.density * crowdAt(x, z, busy) * (spec.thick - 1) / (thickest - 1)) continue;
@@ -205,7 +216,7 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
       if (onRoad(x, z, WORLD.roadWidth * 1.6)) continue;
       const info = biomeAt(x, z);
       const spec = BIOMES[info.dominant].tree;
-      if (!spec.dense || info.water > 0.03) continue;
+      if (!spec.dense || info.water > 0.03 || aboveTreeLine(info)) continue;
       const size = spec.size[0] + (spec.size[1] - spec.size[0]) * rng();
       shapes[spec.shape](x, info.height, z, size, spec.colors[Math.floor(rng() * spec.colors.length)], rng());
     }
@@ -221,6 +232,20 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     }
   }
 
+  // Short grass: biomes with a `grass` setting (the steppe) carpet their ground with small tufts, in dry straw colors.
+  if (BIOMES.some(b => b.grass)) {
+    const attempts = Math.min(9000, 3 * treeAttempts);
+    for (let i = 0; i < attempts; i++) {
+      const z = startZ + 3 + rng() * Math.max(0, endZ - startZ - 6);
+      const x = (rng() - 0.5) * (WORLD.width - 6);
+      const info = biomeAt(x, z);
+      const grass = BIOMES[pickBiome(info.weights)].grass;
+      const roll = rng(), colorRoll = rng(), sizeRoll = rng(), spin = rng();
+      if (!grass || info.water > 0.03 || roll > grass.density || onRoad(x, z, WORLD.roadWidth * 0.9)) continue;
+      shapes.tuft(x, info.height, z, grass.size[0] + (grass.size[1] - grass.size[0]) * sizeRoll, grass.colors[Math.floor(colorRoll * grass.colors.length)], spin);
+    }
+  }
+
   for (let i = 0; i < rockAttempts; i++) {
     const z = startZ + 5 + rng() * Math.max(0, endZ - startZ -10);
     const x = (rng() - 0.5) * (WORLD.width - 8);
@@ -229,7 +254,8 @@ export function createScenery({ scene: parent, getTerrainHeight, biomeAt, biomeM
     if (info.water > 0.03) continue;
     const biome = BIOMES[pickBiome(info.weights)];
     const roll = rng();
-    if (roll > biome.rockDensity * 0.6 * crowdAt(x, z, busyAt(z))) continue;
+    const rockDensity = biome.rockDensity + (1 - biome.rockDensity) * info.mountain; // (mountainous ground is rocky, whatever the biome)
+    if (roll > rockDensity * 0.6 * crowdAt(x, z, busyAt(z))) continue;
     const size = 0.4 + rng() * 2.2;
     const sx = size * (0.7 + rng() * 0.5), sz = size * (0.6 + rng() * 0.6);
     const rest = restOnGround(x, z, Math.max(sx, sz), rng() * Math.PI * 2);

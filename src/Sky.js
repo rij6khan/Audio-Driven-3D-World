@@ -69,7 +69,7 @@ export function createSky(scene) {
 
   // A little circle of clear sky behind the sun: wherever the haze (the sky is the fog's color) would wash the disk out, this patch of bluer,
   // deeper sky is laid over it, with only a thin soft edge, and exactly as wide as the disk (not its glow). Its color is the day's haze color pulled toward clear blue each frame.
-  const CLEAR_BLUE = new THREE.Color(0x4f9ae6), clearColor = new THREE.Color();
+  const SUN_COLOR = new THREE.Color(0xfff8de), CLEAR_BLUE = new THREE.Color(0x4f9ae6), clearColor = new THREE.Color();
   const clearingMap = radialTexture([
     [0, 'rgba(255,255,255,0.95)'], [0.85, 'rgba(255,255,255,0.95)'], [1, 'rgba(255,255,255,0)'],
   ]);
@@ -113,10 +113,16 @@ export function createSky(scene) {
     // clear: how much of the sky can be seen (weather and fog lower it). moonExtinction: how many magnitudes particles dim the moon by;
     update(camera, { night, clear, sunClear = clear, skyColor = null, moonExtinction = 0 }) {
       group.position.copy(camera.position); // follow the camera's position only; never its rotation
-      if (disk) show(disk, (1 - night) * clear); // fog dims the disk (and its bloom)
+      // The sun is never made see-through: it is always fully opaque by day. Fog, cloud and rain hide it by adding haze, that is by blending its
+      // color toward the sky's (so at full haze it is exactly the sky's color and can't be told apart), never by lowering its opacity.
+      if (disk) {
+        show(disk, 1 - night);
+        disk.material.color.copy(SUN_COLOR);
+        if (skyColor) disk.material.color.lerp(skyColor, 1 - clear);
+      }
       if (clearing) {
-        show(clearing, (1 - night) * sunClear); // the clear patch is not dimmed by fog: it is what lifts the haze off the sun
-        if (skyColor) clearing.material.color.copy(clearColor.copy(skyColor).lerp(CLEAR_BLUE, 0.6));
+        show(clearing, 1 - night); // the clear patch is not dimmed by fog: it is what lifts the haze off the sun
+        if (skyColor) clearing.material.color.copy(clearColor.copy(skyColor).lerp(CLEAR_BLUE, 0.6)).lerp(skyColor, 1 - sunClear);
       }
       // The moon's brightness is dimmed the way astronomers measure it: extinction in magnitudes. The light is scaled, never
       // blended with the sky, so particles change how bright the moon is and never what color it is. A screen can't show true

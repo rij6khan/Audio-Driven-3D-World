@@ -23,6 +23,13 @@ const WATER = {
 // road stays drivable while the horizon is plainly mountainous. The audio's energy only scales the height.
 const MOUNTAIN_SHAPE = { start: 24, full: 90, height: 85, baseFreq: 0.011, octaves: 5, lacunarity: 2.2 };
 
+// Hills (a hilly biome, see `hillsOnly` in BiomeGenerator.js) are the opposite of mountains: rounded, never jagged. Smooth noise, eased so the tops and the valleys are
+// broad and flat-bottomed, with a faint second octave, rising away from the road like the mountains do. Their steepness is set by the song (BiomeGenerator.js's `hillSlope`:
+// 30 to 60 degrees): the noise's frequency is chosen so that the steepest tenth of the ground reaches that slope for the hills' height (`steepest` = that slope per unit of
+// height times frequency, measured on this noise), so steeper hills are also narrower. The height varies a little over the song (by up to `varies` of itself, over
+// `variesEvery` units), so neighbouring hills are not all alike.
+const HILL_SHAPE = { start: 24, full: 100, height: 48, octaves: 2, lacunarity: 2.1, gain: 0.15, steepest: 1.057, varies: 0.25, variesEvery: 450 };
+
 // The ground is graded to meet the road: level with the road out to `flat`, then blending back to the natural ground by `far`.
 const ROADBED = { flat: 6.5, far: 22 };
 
@@ -71,8 +78,25 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     return reach * MOUNTAIN_SHAPE.height * (0.55 + 0.45 * energy) * sum;
   }
 
+  // Height of the rounded hills at (x, z), `d` units from the road. `amount` (0..1) is the share of the full hill height, `slope` the steepness in degrees.
+  function hills(x, z, d, energy, amount, slope) {
+    const reach = smoothstep(HILL_SHAPE.start, HILL_SHAPE.full, d);
+    if (reach <= 0) return 0;
+    const height = HILL_SHAPE.height * amount * (0.55 + 0.45 * energy) * (1 + HILL_SHAPE.varies * noise(x / HILL_SHAPE.variesEvery + 71.3, z / HILL_SHAPE.variesEvery - 12.9));
+    const freq = Math.min(0.1, Math.max(0.006, Math.tan(slope * Math.PI / 180) / (HILL_SHAPE.height * amount * (0.55 + 0.45 * energy) * HILL_SHAPE.steepest)));
+    let sum = 0, amp = 1, norm = 0, f = freq;
+    for (let o = 0; o < HILL_SHAPE.octaves; o++) {
+      const n = 0.5 + 0.5 * noise(x * f + o * 23.1, z * f + o * 41.9);
+      sum += n * n * (3 - 2 * n) * amp; // eased: broad rounded tops, broad flat valleys
+      norm += amp;
+      amp *= HILL_SHAPE.gain;
+      f *= HILL_SHAPE.lacunarity;
+    }
+    return reach * height * (sum / norm);
+  }
+
   // The natural ground: the audio sets the broad hills (`relief`, from FeatureShaper); noise makes them natural; and in
-  // a mountain biome, peaks rise away from the road.
+  // a mountain biome, peaks rise away from the road (and in a hilly one, wide rounded hills).
   function naturalHeight(x, z) {
     // The audio shapes the ground along the road only; off the road its pattern is carried sideways on a slow, wandering
     // shear, so the ground slopes across the road about as much as along it (and not in straight bands across the land).
@@ -85,6 +109,10 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     if (biomeMap.hasMountains) {
       const mountainous = biomeMap.mountainAt(z);
       if (mountainous > 0) height += mountainous * peaks(x, z, Math.abs(x - roadXAt(z)), audio.energy);
+    }
+    if (biomeMap.hasHills) {
+      const hilly = biomeMap.hillyAt(z);
+      if (hilly > 0) height += hills(x, z, Math.abs(x - roadXAt(z)), audio.energy, hilly, biomeMap.hillSlopeAt(z));
     }
     if (
       !Number.isFinite(audio.relief) ||
@@ -105,18 +133,19 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
   const roadProfile = createRoadProfile({ features, seed, naturalHeight, startZ: Math.min(Math.max(startZ - ROAD_PADDING, -(features.timeline?.culStart ?? 0)), roadEnd - 2), endZ: Math.min(endZ + ROAD_PADDING, roadEnd) });
   const near = {};
   // The cul-de-sacs (round turnarounds at the ends of the road) are graded like a road as wide as they are, so their ground is
-  // level and round, too.
+  // round and level across the road, too.
   const caps = [];
-  if (roadProfile.zs[0] < 0) caps.push({ x: roadProfile.xs[0], z: roadProfile.zs[0], y: roadProfile.ys[0] });
+  if (roadProfile.zs[0] < 0) caps.push({ x: roadProfile.xs[0], z: roadProfile.zs[0] });
   const lastPoint = roadProfile.n - 1;
-  if (!loops && roadProfile.zs[lastPoint] >= roadEnd - 1) caps.push({ x: roadProfile.xs[lastPoint], z: roadProfile.zs[lastPoint], y: roadProfile.ys[lastPoint] });
+  if (!loops && roadProfile.zs[lastPoint] >= roadEnd - 1) caps.push({ x: roadProfile.xs[lastPoint], z: roadProfile.zs[lastPoint] });
   function baseHeight(x, z) {
     const natural = naturalHeight(x, z);
     roadProfile.nearest(x, z, near);
-    let d = near.d, y = near.y;
+    let d = near.d;
+    const y = near.y; // (the road's height at the nearest point of the road: a cul-de-sac carries on the road's own surface, see createRoad)
     for (const cap of caps) {
       const dc = Math.hypot(x - cap.x, z - cap.z) - (CUL_DE_SAC.radius - WORLD.roadWidth / 2); // (as far from a road this wide as from its edge)
-      if (dc < d) { d = dc; y = cap.y; }
+      if (dc < d) d = dc;
     }
     const grade = 1 - smoothstep(ROADBED.flat, ROADBED.far, d);
     return grade > 0 ? natural + (y - natural) * grade : natural;
@@ -203,7 +232,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     const weights = new Float32Array(BIOMES.length);
     const dominant = biomeMap.weightsAt(z, weights);
     const part = biomeMap.partAt(z);
-    return { weights, dominant, T: part.T, M: part.M, water: scratch.w, level: scratch.level, height: scratch.h };
+    return { weights, dominant, mountain: biomeMap.mountainAt(z), T: part.T, M: part.M, water: scratch.w, level: scratch.level, height: scratch.h };
   }
 
   /* ---- Pass 2: final heights, water, colors ---- */
@@ -227,7 +256,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
       console.error("biome lookup failed", {z, startZ, endZ, timelineLength: features.timeline?.length, parts: biomeMap.parts});
       throw new Error(`no biome part found for Z=${z}`);
     }
-    const rowT = part.T;
+    const rowT = part.T, rowMountain = biomeMap.mountainAt(z);
     const rowNight = biomeMap.nightAt(z); // and whether it is night there (the ground takes a cool tint)
     for (let ix = 0; ix < cols; ix++) {
       const i = iz * cols + ix;
@@ -242,7 +271,7 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
       for (let b = 0; b < BIOMES.length; b++) {
         const w = weights[b];
         if (w < 0.002) continue;
-        biomeGroundColor(b, h01, rowT, ground);
+        biomeGroundColor(b, h01, rowT, rowMountain, ground);
         accum[0] += w * ground[0]; accum[1] += w * ground[1]; accum[2] += w * ground[2];
       }
       if (rowNight > 0) for (let c = 0; c < 3; c++) accum[c] *= 1 + (NIGHT.tint[c] - 1) * rowNight;
@@ -337,13 +366,13 @@ export function createTerrain({ features, seed, startZ=0, endZ=WORLD.length, bio
     const first = farPositions.length / 3, width = xs.length;
     for (const z of zs) {
       biomeMap.weightsAt(z, weights);
-      const rowT = biomeMap.partAt(z).T, rowNight = biomeMap.nightAt(z);
+      const rowT = biomeMap.partAt(z).T, rowMountain = biomeMap.mountainAt(z), rowNight = biomeMap.nightAt(z);
       for (const x of xs) {
         const y = baseHeight(x, z), h01 = THREE.MathUtils.clamp((y - 1) / 45, 0, 1);
         accum[0] = accum[1] = accum[2] = 0;
         for (let b = 0; b < BIOMES.length; b++) {
           if (weights[b] < 0.002) continue;
-          biomeGroundColor(b, h01, rowT, ground);
+          biomeGroundColor(b, h01, rowT, rowMountain, ground);
           accum[0] += weights[b] * ground[0]; accum[1] += weights[b] * ground[1]; accum[2] += weights[b] * ground[2];
         }
         if (rowNight > 0) for (let c = 0; c < 3; c++) accum[c] *= 1 + (NIGHT.tint[c] - 1) * rowNight;

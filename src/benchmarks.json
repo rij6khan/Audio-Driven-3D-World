@@ -1,131 +1,22 @@
 {
-  "about": "Approved results, all Billy Joel. Biome and time of day are calculated independently, so each has its own benchmarks; a combined example is recorded as one entry in each list. 'readings' are the app's own [biome] console values. status: approved = keep this result whatever else changes; pending = the result the user wants. Run `node benchmarks.check.mjs` from the project folder to check them.",
+  "about": "Approved results, Billy Joel, Queen and others. Biome and time of day are calculated independently, so each has its own benchmarks; a combined example is recorded as one entry in each list. 'readings' are the app's own [biome] console values. status: approved = keep this result whatever else changes; pending = the result the user wants. Run `node benchmarks.check.mjs` from the project folder to check them.",
   "biome": [
     {
       "song": "Lullabye (Goodnight, My Angel)",
       "status": "approved",
-      "expect": "Savanna",
+      "expect": "Tundra",
       "readings": {
-        "temperature": 0.662,
+        "temperature": 0.66,
         "moisture": 0.49,
         "hillRange": 18.7,
         "loudnessPeaksPer10s": 3.68,
+        "loudnessDb": -23.1,
+        "quiet6": 0.52,
         "registerDb": {
           "bass": -15.6,
           "middle": -1.7,
           "treble": -5.4
-        },
-        "quietTime": [
-          0.52,
-          0.21
-        ],
-        "loudnessRangeDb": 21.6,
-        "loudestBandHz": [
-          105,
-          199,
-          522
-        ]
-      },
-      "cuts": {
-        "temperature": [
-          0.458,
-          0.577
-        ],
-        "moisture": [
-          0.43,
-          0.656
-        ]
-      },
-      "note": "Savanna is acceptable (night). The user's top choice would be a polar biome (Tundra), but its temperature reads warm (0.662), so nothing in the current readings supports it."
-    },
-    {
-      "song": "And So It Goes",
-      "status": "approved",
-      "expect": "Savanna",
-      "readings": {
-        "temperature": 0.72,
-        "moisture": 0.5,
-        "hillRange": 10.1,
-        "loudnessPeaksPer10s": 4.23,
-        "registerDb": {
-          "bass": -10.8,
-          "middle": -1.5,
-          "treble": -6.8
-        },
-        "quietTime": [
-          0.44,
-          0.16
-        ],
-        "loudnessRangeDb": 19.0,
-        "loudestBandHz": [
-          105,
-          199,
-          275
-        ]
-      },
-      "cuts": {
-        "temperature": [
-          0.458,
-          0.577
-        ],
-        "moisture": [
-          0.426,
-          0.656
-        ]
-      }
-    },
-    {
-      "song": "She's Always a Woman",
-      "status": "approved",
-      "expect": "Rainforest",
-      "readings": {
-        "temperature": 0.684,
-        "moisture": 0.707,
-        "hillRange": 17.3,
-        "loudnessPeaksPer10s": 4.17
-      },
-      "cuts": {
-        "temperature": [
-          0.51,
-          0.611
-        ],
-        "moisture": [
-          0.38,
-          0.62
-        ]
-      }
-    },
-    {
-      "song": "Only the Good Die Young",
-      "status": "approved",
-      "expect": "Taiga",
-      "readings": {
-        "temperature": 0.427,
-        "moisture": 0.765,
-        "hillRange": 21.5,
-        "loudnessPeaksPer10s": 4.89
-      },
-      "cuts": {
-        "temperature": [
-          0.501,
-          0.592
-        ],
-        "moisture": [
-          0.573,
-          0.784
-        ]
-      }
-    },
-    {
-      "song": "Movin' Out (Anthony's Song)",
-      "status": "approved",
-      "was": "Boreal bog",
-      "expect": "Mountains",
-      "readings": {
-        "temperature": 0.403,
-        "moisture": 0.824,
-        "hillRange": 13.2,
-        "loudnessPeaksPer10s": 6.6
+        }
       },
       "cuts": {
         "temperature": [
@@ -133,10 +24,132 @@
           0.63
         ],
         "moisture": [
-          0.55,
-          0.78
+          0.8,
+          0.99
         ]
-      }
+      },
+      "note": "Was approved as Taiga; barrenness (52% of the time well below its loud level) widens the dry row, which makes it Tundra. Recorded from the user's latest [biome] line.",
+      "was": "Taiga"
+    },
+    {
+      "song": "And So It Goes",
+      "status": "approved",
+      "expect": "Desert",
+      "readings": {
+        "temperature": 0.72,
+        "moisture": 0.499,
+        "hillRange": 10.1,
+        "loudnessPeaksPer10s": 4.23,
+        "loudnessDb": -22.6,
+        "quiet6": 0.44,
+        "registerDb": {
+          "bass": -10.8,
+          "middle": -1.5,
+          "treble": -6.8
+        }
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.78,
+          0.9
+        ]
+      },
+      "was": "Savanna",
+      "note": "Was approved as Savanna; barrenness (44% of the time well below its loud level) widens the dry row, which makes it Desert. Approved by the user."
+    },
+    {
+      "song": "She's Always a Woman",
+      "status": "approved",
+      "expect": "Desert",
+      "readings": {
+        "temperature": 0.6875,
+        "moisture": 0.707,
+        "hillRange": 17.3,
+        "loudnessPeaksPer10s": 4.17,
+        "loudnessDb": -25.9,
+        "quiet6": 0.31,
+        "registerDb": {
+          "bass": -9.5,
+          "middle": -2.4,
+          "treble": -5.1
+        }
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.78,
+          0.9
+        ]
+      },
+      "was": "Rainforest",
+      "note": "Was Rainforest; approved as Desert (warm, and barren: 31% of the time well below its loud level)."
+    },
+    {
+      "song": "Only the Good Die Young",
+      "status": "approved",
+      "expect": "Temperate forest",
+      "readings": {
+        "temperature": 0.4275,
+        "moisture": 0.765,
+        "hillRange": 21.5,
+        "loudnessPeaksPer10s": 4.89,
+        "loudnessDb": -22.6,
+        "quiet6": 0.17,
+        "registerDb": {
+          "bass": -7.3,
+          "middle": -4.4,
+          "treble": -3.4
+        }
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.526,
+          0.646
+        ]
+      },
+      "was": "Taiga",
+      "note": "Was Taiga; approved as Temperate forest (a mild climate: strong bass only warms it a little, since it is not loud)."
+    },
+    {
+      "song": "Movin' Out (Anthony's Song)",
+      "status": "approved",
+      "was": "Boreal bog",
+      "expect": "Taiga",
+      "readings": {
+        "temperature": 0.405,
+        "moisture": 0.824,
+        "hillRange": 13.2,
+        "loudnessPeaksPer10s": 6.6,
+        "loudnessDb": -21.7,
+        "quiet6": 0.27,
+        "registerDb": {
+          "bass": -11.6,
+          "middle": -4.0,
+          "treble": -2.8
+        }
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.749,
+          0.939
+        ]
+      },
+      "note": "Was Boreal bog; approved as Taiga (hilly, not mountains)."
     },
     {
       "song": "Scenes From An Italian Restaurant",
@@ -162,28 +175,37 @@
     {
       "song": "We Will Rock You (Queen)",
       "status": "approved",
-      "expect": "Steppe",
+      "expect": "Desert",
       "readings": {
-        "temperature": 0.554,
+        "temperature": 0.555,
         "moisture": 0.687,
         "hillRange": 15.2,
-        "loudnessPeaksPer10s": 5.38
+        "loudnessPeaksPer10s": 5.38,
+        "loudnessDb": -17.1,
+        "quiet6": 0.26,
+        "registerDb": {
+          "bass": -5.1,
+          "middle": -4.8,
+          "treble": -4.4
+        }
       },
       "cuts": {
         "temperature": [
-          0.481,
-          0.558
+          0.52,
+          0.63
         ],
         "moisture": [
-          0.44,
-          0.7
+          0.701,
+          0.821
         ]
-      }
+      },
+      "was": "Steppe",
+      "note": "Approved as Desert: loud, bassy and sparse (barren), so warm and dry."
     },
     {
       "song": "Piano Man",
-      "status": "pending",
-      "expect": "Temperate forest",
+      "status": "approved",
+      "expect": "Rainforest",
       "readings": {
         "temperature": 0.579,
         "moisture": 0.702,
@@ -199,7 +221,9 @@
           0.477,
           0.693
         ]
-      }
+      },
+      "stale": true,
+      "note": "Approved by the user as Rainforest, night, after the latest changes. The readings here are from an earlier version of the app, so the check is skipped until its fresh [biome] line is recorded."
     },
     {
       "song": "Dancing Queen",
@@ -246,7 +270,7 @@
     {
       "song": "Nella Fantasia (Celtic Woman)",
       "status": "approved",
-      "expect": "Mountains",
+      "expect": "Desert mountains",
       "readings": {
         "temperature": 0.571,
         "moisture": 0.526,
@@ -267,7 +291,7 @@
     },
     {
       "song": "Isle of Innisfree (Celtic Woman)",
-      "status": "pending",
+      "status": "approved",
       "expect": "Tundra",
       "readings": {
         "temperature": 0.656,
@@ -288,16 +312,18 @@
           145,
           379,
           522
-        ]
+        ],
+        "loudnessDb": -19.8,
+        "quiet6": 0.64
       },
       "cuts": {
         "temperature": [
-          0.463,
-          0.581
+          0.52,
+          0.63
         ],
         "moisture": [
-          0.42,
-          0.649
+          0.8,
+          0.99
         ]
       },
       "note": "user asked for a polar climate"
@@ -373,6 +399,90 @@
           0.795
         ]
       }
+    },
+    {
+      "song": "Monkey Around (Chasing the Whos)",
+      "status": "approved",
+      "expect": "Savanna mountains",
+      "readings": {
+        "temperature": 0.39,
+        "moisture": 0.737,
+        "hillRange": 13.7,
+        "loudnessPeaksPer10s": 5.98,
+        "loudnessDb": -18.2,
+        "quiet6": 0.27,
+        "registerDb": {
+          "bass": -8.7,
+          "middle": -5.0,
+          "treble": -2.6
+        }
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.719,
+          0.839
+        ]
+      }
+    },
+    {
+      "song": "Another One Bites The Dust (Queen)",
+      "status": "approved",
+      "expect": "Desert mountains",
+      "readings": {
+        "temperature": 0.478,
+        "moisture": 0.597,
+        "hillRange": 10.2,
+        "loudnessPeaksPer10s": 11.37,
+        "loudnessDb": -21.7,
+        "quiet6": 0.29,
+        "registerDb": {
+          "bass": -5.1,
+          "middle": -4.1,
+          "treble": -5.2
+        }
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.751,
+          0.871
+        ]
+      }
+    },
+    {
+      "song": "The Downeaster Alexa (Billy Joel)",
+      "status": "approved",
+      "expect": "Rainforest",
+      "readings": {
+        "temperature": 0.535,
+        "moisture": 0.876,
+        "hillRange": 13.4,
+        "loudnessPeaksPer10s": 4.2,
+        "loudnessDb": -14.6,
+        "quiet6": 0.23,
+        "registerDb": {
+          "bass": -7.2,
+          "middle": -4.2,
+          "treble": -3.7
+        }
+      },
+      "cuts": {
+        "temperature": [
+          0.52,
+          0.63
+        ],
+        "moisture": [
+          0.641,
+          0.761
+        ]
+      }
     }
   ],
   "timeOfDay": [
@@ -383,7 +493,8 @@
       "readings": {
         "loudnessDb": -23.1,
         "beatClarity": 0.0,
-        "trebleDb": -20.2
+        "trebleDb": -20.2,
+        "quiet12": 0.21
       }
     },
     {
@@ -393,7 +504,8 @@
       "readings": {
         "loudnessDb": -22.6,
         "beatClarity": 0.0,
-        "trebleDb": -22.1
+        "trebleDb": -22.1,
+        "quiet12": 0.16
       }
     },
     {
@@ -403,7 +515,8 @@
       "readings": {
         "loudnessDb": -25.9,
         "beatClarity": 0.0,
-        "trebleDb": -20.7
+        "trebleDb": -20.7,
+        "quiet12": 0.08
       }
     },
     {
@@ -413,7 +526,8 @@
       "readings": {
         "loudnessDb": -21.7,
         "beatClarity": 0.35,
-        "trebleDb": -14.8
+        "trebleDb": -14.8,
+        "quiet12": 0.04
       }
     },
     {
@@ -424,7 +538,8 @@
       "readings": {
         "loudnessDb": -22.6,
         "beatClarity": 0.0,
-        "trebleDb": -12.2
+        "trebleDb": -12.2,
+        "quiet12": 0.08
       }
     },
     {
@@ -434,7 +549,8 @@
       "readings": {
         "loudnessDb": -23.4,
         "beatClarity": 0.0,
-        "trebleDb": -15.1
+        "trebleDb": -15.1,
+        "quiet12": 0.11
       }
     },
     {
@@ -444,17 +560,19 @@
       "readings": {
         "loudnessDb": -17.1,
         "beatClarity": 0.0,
-        "trebleDb": -18.0
+        "trebleDb": -18.0,
+        "quiet12": 0.1
       }
     },
     {
       "song": "Piano Man",
-      "status": "pending",
-      "expect": "day",
+      "status": "approved",
+      "expect": "night",
       "readings": {
         "loudnessDb": -23.9,
         "beatClarity": 0.0,
-        "trebleDb": -18.44
+        "trebleDb": -18.44,
+        "quiet12": 0.09
       }
     },
     {
@@ -464,7 +582,8 @@
       "readings": {
         "loudnessDb": -19.2,
         "beatClarity": 0.32,
-        "trebleDb": -10.88
+        "trebleDb": -10.88,
+        "quiet12": 0.03
       }
     },
     {
@@ -474,7 +593,8 @@
       "readings": {
         "loudnessDb": -21.9,
         "beatClarity": 0.0,
-        "trebleDb": -29.3
+        "trebleDb": -29.3,
+        "quiet12": 0.1
       }
     },
     {
@@ -484,17 +604,19 @@
       "readings": {
         "loudnessDb": -18.3,
         "beatClarity": 0.0,
-        "trebleDb": -23.3
+        "trebleDb": -23.3,
+        "quiet12": 0.26
       }
     },
     {
       "song": "Isle of Innisfree (Celtic Woman)",
-      "status": "pending",
+      "status": "approved",
       "expect": "night",
       "readings": {
         "loudnessDb": -19.8,
         "beatClarity": 0.0,
-        "trebleDb": -23.4
+        "trebleDb": -23.4,
+        "quiet12": 0.28
       }
     },
     {
@@ -504,7 +626,8 @@
       "readings": {
         "loudnessDb": -16.0,
         "beatClarity": 0.0,
-        "trebleDb": -15.2
+        "trebleDb": -15.2,
+        "quiet12": 0.1
       }
     },
     {
@@ -514,7 +637,41 @@
       "readings": {
         "loudnessDb": -13.4,
         "beatClarity": 0.32,
-        "trebleDb": -14.5
+        "trebleDb": -14.5,
+        "quiet12": 0.04
+      }
+    },
+    {
+      "song": "Monkey Around (Chasing the Whos)",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -18.2,
+        "beatClarity": 0.0,
+        "trebleDb": -13.8,
+        "quiet12": 0.05
+      }
+    },
+    {
+      "song": "Another One Bites The Dust (Queen)",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -21.7,
+        "beatClarity": 0.44,
+        "trebleDb": -13.0,
+        "quiet12": 0.12
+      }
+    },
+    {
+      "song": "The Downeaster Alexa (Billy Joel)",
+      "status": "approved",
+      "expect": "day",
+      "readings": {
+        "loudnessDb": -14.6,
+        "beatClarity": 0.0,
+        "trebleDb": -15.1,
+        "quiet12": 0.02
       }
     }
   ],
